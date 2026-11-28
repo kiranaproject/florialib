@@ -995,7 +995,7 @@ begin
         fb := AFont.FallbackFont;
         depth := 0;
         foundFb := False;
-        while Assigned(fb) and fb.Loaded and (fb <> AFont) and (depth < 8) do
+        while Assigned(fb) and fb.Loaded and (fb <> AFont) and (depth < 16) do
         begin
           fbGlyph := fb.CacheManagerPtr()^.glyph(charId);
           if (fbGlyph <> nil) and (fbGlyph^.glyph_index <> 0) then

@@ -465,6 +465,20 @@ begin
   end;
   AssertTrue('Symbol font found in fallback chain', hasSymbolInChain);
 
+  // Verify generic Latin families do not match CJK fallback families
+  AssertEquals('Sans is not a fallback family', -1, FloriaFontManager().IndexOfFallbackFamily('Sans'));
+  AssertEquals('Noto Sans is not a fallback family', -1, FloriaFontManager().IndexOfFallbackFamily('Noto Sans'));
+  AssertEquals('Ubuntu is not a fallback family', -1, FloriaFontManager().IndexOfFallbackFamily('Ubuntu'));
+  AssertTrue('Noto Sans CJK JP is detected as fallback family', FloriaFontManager().IndexOfFallbackFamily('Noto Sans CJK JP') >= 0);
+
+  // Verify Sans 9 correctly links to CJK fallback and measures CJK text
+  FontFb := FloriaFontManager().GetFont('Sans 9');
+  AssertTrue('Sans 9 font loaded', Assigned(FontFb) and FontFb.Loaded);
+  AssertTrue('Sans 9 has fallback assigned', Assigned(FontFb.FallbackFont));
+  AssertTrue('Sans 9 fallback is CJK', Pos('cjk', LowerCase(FontFb.FallbackFont.FamilyName)) > 0);
+  w := FontFb.GetTextWidth('NINAITE【退職届】');
+  AssertTrue('Sans 9 measures Japanese text with CJK fallback', w > 50.0);
+
   // Test dynamic Latin swap on script font
   ScriptFont := FloriaFontManager().GetFont('Noto Sans CJK JP-12.0');
   AssertTrue('Script font assigned', Assigned(ScriptFont));
@@ -479,6 +493,10 @@ begin
   // Measure text combining Latin, CJK, and Symbol
   w := Font.GetTextWidth('✔ Hello 你好');
   AssertTrue('Mixed Latin CJK and Symbol width > 0', w > 20.0);
+
+  // Measure Japanese text with Kanji, Kana, and combining voiced mark
+  w := Font.GetTextWidth('NINAITE【退職届】 TeraBox初心者ガイド');
+  AssertTrue('Japanese text width > 100', w > 100.0);
 
   // Render on canvas and verify glyph rasterization
   Img := TFloriaImage.Create(100, 40);

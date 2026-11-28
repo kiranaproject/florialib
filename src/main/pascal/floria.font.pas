@@ -94,6 +94,7 @@ type
     procedure ParseFontDesc(ADesc: string; out AFamily: string; out ASize: Double; out ABold, AItalic: Boolean);
     procedure SetScreenDPI(AValue: Double);
     procedure SetFontGamma(AValue: Double);
+    procedure AddFallbackIfAvailable(const AFamily: string);
     procedure InitFallbackFamilies();
     function GetFallbackFontFamily(): string;
     procedure SetFallbackFontFamily(const AValue: string);
@@ -378,6 +379,7 @@ begin
               (Pos('khmer', famLower) > 0) or
               (Pos('sinhala', famLower) > 0) or
               (Pos('gurmukhi', famLower) > 0) or
+              (Pos('takao', famLower) > 0) or
               (Pos('droid sans fallback', famLower) > 0);
 
   if isScript then
@@ -469,7 +471,7 @@ begin
         fb := FallbackFont;
         depth := 0;
         foundFb := False;
-        while Assigned(fb) and fb.Loaded and (fb <> Self) and (depth < 8) do
+        while Assigned(fb) and fb.Loaded and (fb <> Self) and (depth < 16) do
         begin
           fbGlyph := fb.CacheManagerPtr()^.glyph(charId);
           if (fbGlyph <> nil) and (fbGlyph^.glyph_index <> 0) then
@@ -753,9 +755,10 @@ var
   colonPos: Integer;
   valIdx: LongInt;
 const
-  StandardDirs: array[0..9] of string = (
+  StandardDirs: array[0..10] of string = (
     '/usr/share/fonts/truetype/ubuntu/Ubuntu[wdth,wght].ttf',
     '/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc',
+    '/usr/share/fonts/truetype/takao-gothic/TakaoPGothic.ttf',
     '/usr/share/fonts/truetype/noto/NotoSansThai-Regular.ttf',
     '/usr/share/fonts/truetype/noto/NotoSansDevanagari-Regular.ttf',
     '/usr/share/fonts/truetype/noto/NotoSansArabic-Regular.ttf',
@@ -832,16 +835,53 @@ end;
 
 function TFloriaFontManager.DetectFallbackFontFamily(): string;
 var
-  outStr: string;
+  outStr, lang: string;
+  isJa, isKo, isZh: Boolean;
 begin
   Result := '';
+  lang := LowerCase(GetEnvironmentVariable('LC_ALL'));
+  if lang = '' then lang := LowerCase(GetEnvironmentVariable('LC_MESSAGES'));
+  if lang = '' then lang := LowerCase(GetEnvironmentVariable('LANG'));
+
+  isJa := (Pos('ja', lang) > 0) or (Pos('jp', lang) > 0);
+  isKo := (Pos('ko', lang) > 0) or (Pos('kr', lang) > 0);
+  isZh := (Pos('zh', lang) > 0) or (Pos('cn', lang) > 0) or (Pos('tw', lang) > 0) or (Pos('hk', lang) > 0);
+
+  if isJa then
+  begin
+    if RunCommand('fc-match', ['-f', '%{family}', 'Noto Sans CJK JP'], outStr) and (Trim(outStr) <> '') then
+      Exit(Trim(outStr));
+    if RunCommand('fc-match', ['-f', '%{family}', 'TakaoPGothic'], outStr) and (Trim(outStr) <> '') then
+      Exit(Trim(outStr));
+  end
+  else if isKo then
+  begin
+    if RunCommand('fc-match', ['-f', '%{family}', 'Noto Sans CJK KR'], outStr) and (Trim(outStr) <> '') then
+      Exit(Trim(outStr));
+  end
+  else if isZh then
+  begin
+    if (Pos('tw', lang) > 0) or (Pos('hk', lang) > 0) then
+    begin
+      if RunCommand('fc-match', ['-f', '%{family}', 'Noto Sans CJK TC'], outStr) and (Trim(outStr) <> '') then
+        Exit(Trim(outStr));
+    end
+    else
+    begin
+      if RunCommand('fc-match', ['-f', '%{family}', 'Noto Sans CJK SC'], outStr) and (Trim(outStr) <> '') then
+        Exit(Trim(outStr));
+    end;
+  end;
+
+  if RunCommand('fc-match', ['-f', '%{family}', 'Noto Sans CJK JP'], outStr) and (Trim(outStr) <> '') then
+    Exit(Trim(outStr));
   if RunCommand('fc-match', ['-f', '%{family}', 'Noto Sans CJK SC'], outStr) and (Trim(outStr) <> '') then
     Exit(Trim(outStr));
   if RunCommand('fc-match', ['-f', '%{family}', 'Droid Sans Fallback'], outStr) and (Trim(outStr) <> '') then
     Exit(Trim(outStr));
   if RunCommand('fc-match', ['-f', '%{family}', ':charset=4f60'], outStr) and (Trim(outStr) <> '') then
     Exit(Trim(outStr));
-  Result := 'Noto Sans CJK SC';
+  Result := 'Noto Sans CJK JP';
 end;
 
 function TFloriaFontManager.DetectSymbolFallbackFontFamily(): string;
@@ -873,25 +913,94 @@ begin
   Result := 'DejaVu Sans';
 end;
 
+procedure TFloriaFontManager.AddFallbackIfAvailable(const AFamily: string);
+var
+  dummyIdx: Cardinal;
+  p: string;
+begin
+  if not Assigned(FFallbackFamilies) or (AFamily = '') then Exit;
+  if IndexOfFallbackFamily(AFamily) >= 0 then Exit;
+  p := ResolveFontFile(AFamily, False, False, dummyIdx);
+  if (p <> '') and FileExists(p) then
+    FFallbackFamilies.Add(AFamily);
+end;
+
 procedure TFloriaFontManager.InitFallbackFamilies();
+var
+  lang: string;
+  isJa, isKo, isZh: Boolean;
 begin
   if not Assigned(FFallbackFamilies) then
     FFallbackFamilies := TStringList.Create();
   FFallbackFamilies.Clear();
+
+  lang := LowerCase(GetEnvironmentVariable('LC_ALL'));
+  if lang = '' then lang := LowerCase(GetEnvironmentVariable('LC_MESSAGES'));
+  if lang = '' then lang := LowerCase(GetEnvironmentVariable('LANG'));
+
+  isJa := (Pos('ja', lang) > 0) or (Pos('jp', lang) > 0);
+  isKo := (Pos('ko', lang) > 0) or (Pos('kr', lang) > 0);
+  isZh := (Pos('zh', lang) > 0) or (Pos('cn', lang) > 0) or (Pos('tw', lang) > 0) or (Pos('hk', lang) > 0);
+
   // 1. CJK (Chinese / Japanese / Korean ideographs & kana/hangul)
-  FFallbackFamilies.Add(DetectFallbackFontFamily());
+  if isJa then
+  begin
+    AddFallbackIfAvailable('Noto Sans CJK JP');
+    AddFallbackIfAvailable('TakaoPGothic');
+    AddFallbackIfAvailable('TakaoGothic');
+    AddFallbackIfAvailable('Noto Sans CJK SC');
+    AddFallbackIfAvailable('Noto Sans CJK TC');
+    AddFallbackIfAvailable('Noto Sans CJK KR');
+  end
+  else if isKo then
+  begin
+    AddFallbackIfAvailable('Noto Sans CJK KR');
+    AddFallbackIfAvailable('Noto Sans CJK JP');
+    AddFallbackIfAvailable('Noto Sans CJK SC');
+    AddFallbackIfAvailable('Noto Sans CJK TC');
+  end
+  else if isZh then
+  begin
+    if (Pos('tw', lang) > 0) or (Pos('hk', lang) > 0) then
+    begin
+      AddFallbackIfAvailable('Noto Sans CJK TC');
+      AddFallbackIfAvailable('Noto Sans CJK HK');
+      AddFallbackIfAvailable('Noto Sans CJK SC');
+      AddFallbackIfAvailable('Noto Sans CJK JP');
+      AddFallbackIfAvailable('Noto Sans CJK KR');
+    end
+    else
+    begin
+      AddFallbackIfAvailable('Noto Sans CJK SC');
+      AddFallbackIfAvailable('Noto Sans CJK TC');
+      AddFallbackIfAvailable('Noto Sans CJK JP');
+      AddFallbackIfAvailable('Noto Sans CJK KR');
+    end;
+  end
+  else
+  begin
+    AddFallbackIfAvailable('Noto Sans CJK JP');
+    AddFallbackIfAvailable('Noto Sans CJK SC');
+    AddFallbackIfAvailable('Noto Sans CJK TC');
+    AddFallbackIfAvailable('Noto Sans CJK KR');
+    AddFallbackIfAvailable('TakaoPGothic');
+  end;
+  AddFallbackIfAvailable('Droid Sans Fallback');
+  if FFallbackFamilies.Count = 0 then
+    FFallbackFamilies.Add(DetectFallbackFontFamily());
+
   // 2. Thai
-  FFallbackFamilies.Add('Noto Sans Thai');
+  AddFallbackIfAvailable('Noto Sans Thai');
   // 3. Devanagari (Hindi, Sanskrit, Marathi)
-  FFallbackFamilies.Add('Noto Sans Devanagari');
+  AddFallbackIfAvailable('Noto Sans Devanagari');
   // 4. Arabic (Arabic, Persian, Urdu)
-  FFallbackFamilies.Add('Noto Sans Arabic');
+  AddFallbackIfAvailable('Noto Sans Arabic');
   // 5. Hebrew (Hebrew, Yiddish)
-  FFallbackFamilies.Add('Noto Sans Hebrew');
+  AddFallbackIfAvailable('Noto Sans Hebrew');
   // 6. Symbols, Dingbats, Checkmarks, Math
   FFallbackFamilies.Add(DetectSymbolFallbackFontFamily());
   // 7. Universal Wide Unicode
-  FFallbackFamilies.Add('FreeSans');
+  AddFallbackIfAvailable('FreeSans');
 end;
 
 function TFloriaFontManager.GetFallbackFontFamily(): string;
@@ -950,12 +1059,12 @@ var
   famLower, candLower: string;
 begin
   famLower := LowerCase(AFamily);
-  if Assigned(FFallbackFamilies) then
+  if Assigned(FFallbackFamilies) and (famLower <> '') then
   begin
     for i := 0 to FFallbackFamilies.Count - 1 do
     begin
       candLower := LowerCase(FFallbackFamilies[i]);
-      if (Pos(candLower, famLower) > 0) or (Pos(famLower, candLower) > 0) then
+      if (famLower = candLower) or (Pos(candLower, famLower) > 0) then
         Exit(i);
     end;
   end;
