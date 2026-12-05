@@ -19,6 +19,7 @@ type
     procedure TestShapeBiDiMixed();
     procedure TestRunWidthCalculation();
     procedure TestNilFontSafety();
+    procedure TestMultiRunClustersAndFontCaching();
   end;
 
 implementation
@@ -103,6 +104,29 @@ begin
 
   shaped := FloriaShapeText(nil, 'test');
   AssertEquals('Nil font returns empty run', 0, Length(shaped));
+end;
+
+procedure TFloriaHarfBuzzTest.TestMultiRunClustersAndFontCaching();
+var
+  fnt: TFloriaFont;
+  shaped1, shaped2: TFloriaShapedRun;
+  i: Integer;
+  maxCluster: Cardinal;
+begin
+  fnt := FloriaFontManager().GetFont('Sans-12');
+  AssertNotNull('Font loaded', fnt);
+
+  shaped1 := FloriaShapeText(fnt, 'Hello مرحبا world');
+  shaped2 := FloriaShapeText(fnt, 'Hello مرحبا world');
+  AssertEquals('Cached HarfBuzz shaping reproduces glyph count', Length(shaped1), Length(shaped2));
+  AssertTrue('Multiple runs shaped', Length(shaped1) > 10);
+
+  // Multi-run concatenation must preserve global UTF-8 byte clusters > 0 for later runs
+  maxCluster := 0;
+  for i := 0 to High(shaped1) do
+    if shaped1[i].Cluster > maxCluster then
+      maxCluster := shaped1[i].Cluster;
+  AssertTrue('Global cluster byte offset spans into later runs', maxCluster >= 10);
 end;
 
 initialization

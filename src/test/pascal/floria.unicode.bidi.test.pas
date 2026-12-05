@@ -21,6 +21,7 @@ type
     procedure TestReorderToVisualString();
     procedure TestShapeArabic();
     procedure TestProcessBidiAndShape();
+    procedure TestVisualClustersAndMarks();
   end;
 
 implementation
@@ -161,6 +162,43 @@ begin
   res := TFloriaBiDi.ProcessBidiAndShape('שלום עולם! ברוכים הבאים ל-Floria');
   AssertTrue('Hebrew result not empty', Length(res) > 0);
   AssertTrue('Contains English word', Pos('Floria', res) > 0);
+end;
+
+procedure TFloriaBiDiTest.TestVisualClustersAndMarks();
+var
+  clusters: TFloriaVisualClusterArray;
+  visStr, reordered: string;
+  detDir: TFloriaBiDiDirection;
+  alefPos, fathaPos: Integer;
+begin
+  // Combining mark (Tanwin Fathah U+064B) stays attached AFTER its base letter when reversed
+  reordered := TFloriaBiDi.ReorderToVisualString('أهلاً', fbbRTL);
+  alefPos := Pos(#$D8#$A3, reordered); // U+0623 Alef Hamza Above (logical 0, visual rightmost)
+  fathaPos := Pos(#$D9#$8B, reordered); // U+064B Tanwin Fathah (logical 4, follows Alef in logical 3..4)
+  AssertTrue('Tanwin Fathah remains present after reversal', fathaPos > 0);
+  AssertTrue('Alef remains present after reversal', alefPos > 0);
+  // In visual string, last letter cluster is [Alef_3 + Tanwin_4], so Tanwin sits AFTER its Alef ($D8#$A7 = U+0627)!
+  AssertTrue('Tanwin Fathah immediately follows its base Alef in visual order',
+    Pos(#$D8#$A7#$D9#$8B, reordered) > 0);
+
+  // Mixed BiDi cluster logical provenance
+  TFloriaBiDi.BuildVisualClusters('Hi مرحبا 123', fbbAuto, clusters, visStr, detDir);
+  AssertTrue('Mixed string base direction is LTR', detDir = fbdLTR);
+  AssertTrue('Has visual clusters', Length(clusters) >= 10);
+  AssertEquals('First cluster is H', 'H', clusters[0].Text);
+  AssertEquals('First cluster LogicalStart is 0', 0, clusters[0].LogicalStart);
+
+  // Pure Arabic paragraph auto base direction & Lam-Alef cluster span
+  TFloriaBiDi.BuildVisualClusters('أهلا', fbbAuto, clusters, visStr, detDir);
+  AssertTrue('Arabic paragraph base direction is RTL', detDir = fbdRTL);
+  AssertTrue('Lam-Alef cluster spans 2 logical chars',
+    (Length(clusters) = 3) and ((clusters[0].LogicalEnd - clusters[0].LogicalStart) = 2));
+
+  // Word separator includes Arabic punctuation
+  AssertTrue('Arabic comma is separator', TFloriaBiDi.IsWordSeparator($060C));
+  AssertTrue('Arabic semicolon is separator', TFloriaBiDi.IsWordSeparator($061B));
+  AssertTrue('Arabic question mark is separator', TFloriaBiDi.IsWordSeparator($061F));
+  AssertFalse('Arabic Meem is not separator', TFloriaBiDi.IsWordSeparator($0645));
 end;
 
 initialization

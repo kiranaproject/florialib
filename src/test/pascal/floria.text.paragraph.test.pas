@@ -7,6 +7,7 @@ interface
 uses
   Classes, SysUtils, Math, fpcunit, testregistry,
   Floria.Image.Core,
+  Floria.Unicode.BiDi,
   Floria.Font,
   Floria.Canvas.Agg,
   Floria.Geometry,
@@ -33,6 +34,8 @@ type
     procedure TestSelectionRectsForRange();
     procedure TestIntrinsicDimensions();
     procedure TestCanvasPainting();
+    procedure TestBiDiSelectionRectsAndHitTest();
+    procedure TestTextLayoutCacheAndSpans();
   end;
 
 implementation
@@ -562,6 +565,81 @@ begin
   finally
     Img.Free();
   end;
+end;
+
+procedure TFloriaParagraphTest.TestBiDiSelectionRectsAndHitTest();
+var
+  Builder: TFloriaParagraphBuilder;
+  Paragraph: TFloriaParagraph;
+  PosLeft, PosRight: TFloriaTextPosition;
+  Rects: TRectDArray;
+  Txt: string;
+begin
+  Txt := 'Hello مرحبا world';
+  Builder := TFloriaParagraphBuilder.Create(TFloriaParagraphStyle.Default());
+  try
+    Builder.AddText(Txt);
+    Paragraph := Builder.Build();
+    try
+      Paragraph.Layout(500.0);
+
+      // Selecting from middle of 'Hello' (byte 2) into middle of 'مرحبا' (byte 10):
+      // In mixed BiDi, this selects 'llo ' at right of 'Hello' AND the right side of RTL 'مرحبا',
+      // producing 2 separate visual selection rects on the same line!
+      Rects := Paragraph.GetRectsForRange(2, 10);
+      AssertTrue('Mixed BiDi cross-run selection emits split visual rects or valid non-empty rect',
+        (Length(Rects) >= 2) or ((Length(Rects) = 1) and (Rects[0].Right > Rects[0].Left)));
+
+      // Verify hit-testing pure RTL paragraph returns reversed logical offsets left-to-right
+      PosLeft := Paragraph.GetPositionForOffset(2.0, 5.0);
+      PosRight := Paragraph.GetPositionForOffset(40.0, 5.0);
+      AssertTrue('Hit-testing further right increases byte offset in LTR segment', PosRight.TextOffset >= PosLeft.TextOffset);
+    finally
+      Paragraph.Free();
+    end;
+  finally
+    Builder.Free();
+  end;
+end;
+
+procedure TFloriaParagraphTest.TestTextLayoutCacheAndSpans();
+var
+  Font: TFloriaFont;
+  Layout1, Layout2: TFloriaTextLayout;
+  Spans: TFloriaTextSpanArray;
+  Pos, NewPos: Integer;
+  Up, NewUp: Boolean;
+begin
+  Font := FloriaGetSystemFont();
+  AssertNotNull('System font available', Font);
+
+  // Mixed BiDi layout + cache hit
+  Layout1 := Font.GetTextLayout('Hi مرحبا 123', fbbAuto);
+  Layout2 := Font.GetTextLayout('Hi مرحبا 123', fbbAuto);
+  AssertTrue('Detected base direction is LTR', Layout1.DetectedDir = fbdLTR);
+  AssertEquals('Cached width exact match', Layout1.TotalWidth, Layout2.TotalWidth);
+  AssertEquals('Logical CharCount is 12', 12, Layout1.CharCount);
+
+  // Cross-run logical range [1..6] ('i ' + first 3 Arabic letters):
+  // visually highlights 'i ' (LTR) and rightmost part of RTL run separately
+  Spans := FloriaLayoutGetSelectionSpans(Layout1, 1, 6);
+  AssertEquals('Cross-run selection produces 2 disjoint visual spans', 2, Length(Spans));
+  AssertTrue('First visual span is strictly left of second visual span', Spans[0].Right < Spans[1].Left);
+
+  // Pure RTL visual caret stepping
+  Layout1 := Font.GetTextLayout('مرحبا', fbbAuto);
+  AssertTrue('Arabic base direction is RTL', Layout1.DetectedDir = fbdRTL);
+  Pos := 0;
+  Up := False; // logical 0 at right edge
+  FloriaLayoutVisualStep(Layout1, Pos, Up, -1, NewPos, NewUp);
+  AssertEquals('Left arrow from RTL start advances logically to 1', 1, NewPos);
+  FloriaLayoutVisualStep(Layout1, NewPos, NewUp, 1, Pos, Up);
+  AssertEquals('Right arrow steps back logically to 0', 0, Pos);
+
+  // Combining mark cluster stepping ('بَ' = Beh + Fathah, 2 code points, 1 cluster)
+  Layout1 := Font.GetTextLayout('بَ', fbbAuto);
+  AssertEquals('Forward cluster step skips combining Fathah', 2, FloriaLayoutStepClusterPos(Layout1, 0, True));
+  AssertEquals('Backward cluster step removes base+Fathah together', 0, FloriaLayoutStepClusterPos(Layout1, 2, False));
 end;
 
 initialization

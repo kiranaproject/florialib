@@ -920,7 +920,7 @@ begin
   if not Assigned(AFont) then AFont := FloriaGetSystemFont();
 
   if TFloriaBiDi.HasRTL(AText) then
-    renderText := TFloriaBiDi.ProcessBidiAndShape(AText)
+    renderText := AFont.GetTextLayout(AText, fbbAuto).VisualText
   else
     renderText := AText;
 

@@ -92,13 +92,27 @@ type
   Thb_font_set_scale              = procedure(font: hb_font_t; x_scale: LongInt; y_scale: LongInt); cdecl;
   Thb_shape                       = procedure(font: hb_font_t; buffer: hb_buffer_t; features: Pointer; num_features: Cardinal); cdecl;
 
+  THBFontCacheEntry = record
+    FontPath  : string;
+    FaceIndex : Cardinal;
+    ScaleVal  : LongInt;
+    Blob      : hb_blob_t;
+    Face      : hb_face_t;
+    Font      : hb_font_t;
+    LastUsed  : QWord;
+  end;
+
   // THarfBuzzEngine: Dynamic library loader and shaper manager
   THarfBuzzEngine = class
   private
     FLibHandle: TLibHandle;
     FAvailable: Boolean;
     FVersion  : string;
+    FFontCache: array of THBFontCacheEntry;
+    FCacheClock: QWord;
+    FReusableBuffer: hb_buffer_t;
     procedure LoadSymbols();
+    procedure ReleaseCaches();
   public
     // Function pointers
     hb_version_string              : Thb_version_string;
@@ -124,6 +138,9 @@ type
 
     constructor Create();
     destructor Destroy(); override;
+
+    function AcquireFont(const AFontPath: string; AFaceIndex: Cardinal; AScaleVal: LongInt): hb_font_t;
+    function AcquireBuffer(): hb_buffer_t;
 
     property Available: Boolean read FAvailable;
     property Version  : string  read FVersion;
@@ -172,9 +189,12 @@ var
   I: Integer;
 begin
   inherited Create();
-  FLibHandle := NilHandle;
-  FAvailable := False;
-  FVersion   := '';
+  FLibHandle      := NilHandle;
+  FAvailable      := False;
+  FVersion        := '';
+  FReusableBuffer := nil;
+  FCacheClock     := 0;
+  SetLength(FFontCache, 0);
 
   for I := Low(LIB_CANDIDATES) to High(LIB_CANDIDATES) do
   begin
@@ -189,12 +209,118 @@ end;
 
 destructor THarfBuzzEngine.Destroy();
 begin
+  ReleaseCaches();
   if FLibHandle <> NilHandle then
   begin
     UnloadLibrary(FLibHandle);
     FLibHandle := NilHandle;
   end;
   inherited Destroy();
+end;
+
+procedure THarfBuzzEngine.ReleaseCaches();
+var
+  I: Integer;
+begin
+  if Assigned(FReusableBuffer) and Assigned(hb_buffer_destroy) then
+  begin
+    hb_buffer_destroy(FReusableBuffer);
+    FReusableBuffer := nil;
+  end;
+
+  for I := 0 to High(FFontCache) do
+  begin
+    if Assigned(FFontCache[I].Font) and Assigned(hb_font_destroy) then
+      hb_font_destroy(FFontCache[I].Font);
+    if Assigned(FFontCache[I].Face) and Assigned(hb_face_destroy) then
+      hb_face_destroy(FFontCache[I].Face);
+    if Assigned(FFontCache[I].Blob) and Assigned(hb_blob_destroy) then
+      hb_blob_destroy(FFontCache[I].Blob);
+  end;
+  SetLength(FFontCache, 0);
+end;
+
+function THarfBuzzEngine.AcquireFont(const AFontPath: string; AFaceIndex: Cardinal;
+                                     AScaleVal: LongInt): hb_font_t;
+const
+  MAX_HB_FONT_CACHE = 64;
+var
+  I, Victim: Integer;
+  MinUsed: QWord;
+  Blob: hb_blob_t;
+  Face: hb_face_t;
+  Font: hb_font_t;
+begin
+  Result := nil;
+  if not FAvailable then Exit;
+
+  Inc(FCacheClock);
+  for I := 0 to High(FFontCache) do
+  begin
+    if (FFontCache[I].FaceIndex = AFaceIndex) and
+       (FFontCache[I].ScaleVal = AScaleVal) and
+       (FFontCache[I].FontPath = AFontPath) then
+    begin
+      FFontCache[I].LastUsed := FCacheClock;
+      Exit(FFontCache[I].Font);
+    end;
+  end;
+
+  Blob := hb_blob_create_from_file(PChar(AFontPath));
+  if Blob = nil then Exit(nil);
+  Face := hb_face_create(Blob, AFaceIndex);
+  Font := hb_font_create(Face);
+  hb_ot_font_set_funcs(Font);
+  hb_font_set_scale(Font, AScaleVal, AScaleVal);
+
+  if Length(FFontCache) < MAX_HB_FONT_CACHE then
+  begin
+    Victim := Length(FFontCache);
+    SetLength(FFontCache, Victim + 1);
+  end
+  else
+  begin
+    Victim := 0;
+    MinUsed := FFontCache[0].LastUsed;
+    for I := 1 to High(FFontCache) do
+    begin
+      if FFontCache[I].LastUsed < MinUsed then
+      begin
+        MinUsed := FFontCache[I].LastUsed;
+        Victim := I;
+      end;
+    end;
+    if Assigned(FFontCache[Victim].Font) and Assigned(hb_font_destroy) then
+      hb_font_destroy(FFontCache[Victim].Font);
+    if Assigned(FFontCache[Victim].Face) and Assigned(hb_face_destroy) then
+      hb_face_destroy(FFontCache[Victim].Face);
+    if Assigned(FFontCache[Victim].Blob) and Assigned(hb_blob_destroy) then
+      hb_blob_destroy(FFontCache[Victim].Blob);
+  end;
+
+  FFontCache[Victim].FontPath  := AFontPath;
+  FFontCache[Victim].FaceIndex := AFaceIndex;
+  FFontCache[Victim].ScaleVal  := AScaleVal;
+  FFontCache[Victim].Blob      := Blob;
+  FFontCache[Victim].Face      := Face;
+  FFontCache[Victim].Font      := Font;
+  FFontCache[Victim].LastUsed  := FCacheClock;
+  Result := Font;
+end;
+
+function THarfBuzzEngine.AcquireBuffer(): hb_buffer_t;
+begin
+  if not FAvailable then Exit(nil);
+  if FReusableBuffer = nil then
+    FReusableBuffer := hb_buffer_create()
+  else if Assigned(hb_buffer_reset) then
+    hb_buffer_reset(FReusableBuffer)
+  else
+  begin
+    hb_buffer_destroy(FReusableBuffer);
+    FReusableBuffer := hb_buffer_create();
+  end;
+  Result := FReusableBuffer;
 end;
 
 procedure THarfBuzzEngine.LoadSymbols();
@@ -248,9 +374,10 @@ end;
 
 function FallbackSimpleShape(AFont: TFloriaFont; const AText: string): TFloriaShapedRun;
 var
-  P: PChar;
+  P, BasePtr: PChar;
   CP: Cardinal;
   Count: Integer;
+  ByteOff: Cardinal;
   PixelHeight: Double;
   DefaultAdv: Double;
 begin
@@ -260,19 +387,23 @@ begin
   PixelHeight := AFont.Size * (AFont.DPI / 72.0);
   DefaultAdv  := PixelHeight * 0.55;
 
-  P := PChar(AText);
+  SetLength(Result, Length(AText));
+  BasePtr := PChar(AText);
+  P := BasePtr;
   Count := 0;
-  while FloriaUTF8NextChar(P, CP) do
+  while P^ <> #0 do
   begin
-    SetLength(Result, Count + 1);
+    ByteOff := Cardinal(P - BasePtr);
+    if not FloriaUTF8NextChar(P, CP) then Break;
     Result[Count].GlyphIndex := CP; // Fallback uses Unicode code point
-    Result[Count].Cluster    := Count;
+    Result[Count].Cluster    := ByteOff;
     Result[Count].XAdvance   := DefaultAdv;
     Result[Count].YAdvance   := 0.0;
     Result[Count].XOffset    := 0.0;
     Result[Count].YOffset    := 0.0;
     Inc(Count);
   end;
+  SetLength(Result, Count);
 end;
 
 // ============================================================================
@@ -283,8 +414,6 @@ function FloriaShapeRun(AFont: TFloriaFont; const AText: string;
                         ADirection: TFloriaBiDiDirection): TFloriaShapedRun;
 var
   HB: THarfBuzzEngine;
-  Blob: hb_blob_t;
-  Face: hb_face_t;
   Font: hb_font_t;
   Buffer: hb_buffer_t;
   GlyphCount: Cardinal;
@@ -299,61 +428,46 @@ begin
   if (AFont = nil) or (AText = '') then Exit;
 
   HB := FloriaHarfBuzz();
-  // Fall back if HarfBuzz is not present on system or font path is empty
   if (not HB.Available) or (AFont.FontPath = '') or (not FileExists(AFont.FontPath)) then
     Exit(FallbackSimpleShape(AFont, AText));
-
-  // 1. Create HarfBuzz font via OpenType font funcs
-  Blob := HB.hb_blob_create_from_file(PChar(AFont.FontPath));
-  if Blob = nil then
-    Exit(FallbackSimpleShape(AFont, AText));
-
-  Face := HB.hb_face_create(Blob, AFont.FaceIndex);
-  Font := HB.hb_font_create(Face);
-  HB.hb_ot_font_set_funcs(Font);
 
   // Set font scale to 26.6 fixed point (pixelHeight * 64)
   PixelHeight := AFont.Size * (AFont.DPI / 72.0);
   ScaleVal := Round(PixelHeight * 64.0);
-  HB.hb_font_set_scale(Font, ScaleVal, ScaleVal);
 
-  // 2. Prepare HarfBuzz buffer
-  Buffer := HB.hb_buffer_create();
-  try
-    HB.hb_buffer_add_utf8(Buffer, PChar(AText), Length(AText), 0, Length(AText));
+  Font := HB.AcquireFont(AFont.FontPath, AFont.FaceIndex, ScaleVal);
+  if Font = nil then
+    Exit(FallbackSimpleShape(AFont, AText));
 
-    if ADirection = fbdRTL then
-      HBDirection := HB_DIRECTION_RTL
-    else
-      HBDirection := HB_DIRECTION_LTR;
+  Buffer := HB.AcquireBuffer();
+  if Buffer = nil then
+    Exit(FallbackSimpleShape(AFont, AText));
 
-    HB.hb_buffer_set_direction(Buffer, HBDirection);
-    HB.hb_buffer_guess_segment_properties(Buffer);
+  HB.hb_buffer_add_utf8(Buffer, PChar(AText), Length(AText), 0, Length(AText));
 
-    // 3. Shape the text!
-    HB.hb_shape(Font, Buffer, nil, 0);
+  if ADirection = fbdRTL then
+    HBDirection := HB_DIRECTION_RTL
+  else
+    HBDirection := HB_DIRECTION_LTR;
 
-    // 4. Extract shaped glyphs
-    GlyphCount := 0;
-    Infos := HB.hb_buffer_get_glyph_infos(Buffer, @GlyphCount);
-    Positions := HB.hb_buffer_get_glyph_positions(Buffer, @GlyphCount);
+  HB.hb_buffer_set_direction(Buffer, HBDirection);
+  HB.hb_buffer_guess_segment_properties(Buffer);
 
-    SetLength(Result, GlyphCount);
-    for I := 0 to Integer(GlyphCount) - 1 do
-    begin
-      Result[I].GlyphIndex := Infos[I].codepoint;
-      Result[I].Cluster    := Infos[I].cluster;
-      // Convert 26.6 fixed point back to device pixels
-      Result[I].XAdvance   := Positions[I].x_advance / 64.0;
-      Result[I].YAdvance   := Positions[I].y_advance / 64.0;
-      Result[I].XOffset    := Positions[I].x_offset  / 64.0;
-      Result[I].YOffset    := Positions[I].y_offset  / 64.0;
-    end;
-  finally
-    HB.hb_buffer_destroy(Buffer);
-    HB.hb_font_destroy(Font);
-    HB.hb_face_destroy(Face);
-    HB.hb_blob_destroy(Blob);
+  HB.hb_shape(Font, Buffer, nil, 0);
+
+  GlyphCount := 0;
+  Infos := HB.hb_buffer_get_glyph_infos(Buffer, @GlyphCount);
+  Positions := HB.hb_buffer_get_glyph_positions(Buffer, @GlyphCount);
+
+  SetLength(Result, GlyphCount);
+  for I := 0 to Integer(GlyphCount) - 1 do
+  begin
+    Result[I].GlyphIndex := Infos[I].codepoint;
+    Result[I].Cluster    := Infos[I].cluster;
+    Result[I].XAdvance   := Positions[I].x_advance / 64.0;
+    Result[I].YAdvance   := Positions[I].y_advance / 64.0;
+    Result[I].XOffset    := Positions[I].x_offset  / 64.0;
+    Result[I].YOffset    := Positions[I].y_offset  / 64.0;
   end;
 end;
 
@@ -365,6 +479,7 @@ var
   PartRun: TFloriaShapedRun;
   TotalGlyphs: Integer;
   Offset: Integer;
+  RunByteBase: Cardinal;
 begin
   SetLength(Result, 0);
   if (AFont = nil) or (AText = '') then Exit;
@@ -377,16 +492,20 @@ begin
   if Length(Runs) = 1 then
     Exit(FloriaShapeRun(AFont, Runs[0].Text, Runs[0].Direction));
 
-  // Multi-run: shape each run and concatenate
+  // Multi-run: shape each run and map clusters back to global UTF-8 byte offsets
   TotalGlyphs := 0;
   for I := 0 to High(Runs) do
   begin
     PartRun := FloriaShapeRun(AFont, Runs[I].Text, Runs[I].Direction);
+    RunByteBase := Cardinal(FloriaUTF8CharIdxToByteOffset(AText, Runs[I].StartChar) - 1);
     Offset := TotalGlyphs;
     TotalGlyphs := TotalGlyphs + Length(PartRun);
     SetLength(Result, TotalGlyphs);
     for J := 0 to High(PartRun) do
+    begin
       Result[Offset + J] := PartRun[J];
+      Result[Offset + J].Cluster := PartRun[J].Cluster + RunByteBase;
+    end;
   end;
 end;
 

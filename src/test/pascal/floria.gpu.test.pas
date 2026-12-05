@@ -56,6 +56,7 @@ type
     procedure TestCanvasGLTextRasterization;
     procedure TestCanvasGLSVGFallback;
     procedure TestEnvironmentRequirements;
+    procedure TestGPUAtlasHashTextCache;
   end;
 
 implementation
@@ -969,6 +970,29 @@ begin
   GL := FloriaGL();
   AssertTrue('FLORIA_REQUIRE_GL is set but no OpenGL/GLES library is available',
     GL.Available);
+end;
+
+procedure TFloriaGPUTest.TestGPUAtlasHashTextCache;
+var
+  Atlas: TFloriaGPUAtlas;
+  Font: TFloriaFont;
+  Alloc1, Alloc2, AllocOther: TFloriaAtlasAlloc;
+begin
+  Atlas := TFloriaGPUAtlas.Create(256, 1);
+  try
+    Font := FloriaGetSystemFont();
+    AssertNotNull('System font available', Font);
+
+    AssertTrue('First text rasterizes', Atlas.RasterizeText('CacheKeyAlpha', Font, Alloc1));
+    AssertTrue('Different text rasterizes', Atlas.RasterizeText('CacheKeyBeta', Font, AllocOther));
+    AssertTrue('Repeated text hits hash cache', Atlas.RasterizeText('CacheKeyAlpha', Font, Alloc2));
+
+    AssertEquals('Cached PageIndex matches', Alloc1.PageIndex, Alloc2.PageIndex);
+    AssertEquals('Cached Rect.Left matches', Alloc1.Rect.Left, Alloc2.Rect.Left);
+    AssertEquals('Cached Rect.Top matches', Alloc1.Rect.Top, Alloc2.Rect.Top);
+  finally
+    Atlas.Free();
+  end;
 end;
 
 initialization

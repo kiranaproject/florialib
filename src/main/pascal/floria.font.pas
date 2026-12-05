@@ -12,15 +12,53 @@ unit Floria.Font;
 interface
 
 uses
-  SysUtils, Classes, Process,
+  SysUtils, Classes, Process, Math,
   agg_gamma_functions,
   agg_font_freetype,
-  agg_font_cache_manager;
+  agg_font_cache_manager,
+  Floria.Unicode.BiDi;
+
+const
+  FT_LAYOUT_CACHE_BUCKETS = 64;
+  FT_LAYOUT_CACHE_WAYS    = 4;
+  FT_LAYOUT_CACHE_SLOTS   = FT_LAYOUT_CACHE_BUCKETS * FT_LAYOUT_CACHE_WAYS;
 
 type
   // Forward declarations
   TFloriaFont = class;
   TFloriaFontManager = class;
+
+  TFloriaLayoutCluster = record
+    VisualLeft   : Double;
+    VisualRight  : Double;
+    LogicalStart : Integer;
+    LogicalEnd   : Integer;
+    Direction    : TFloriaBiDiDirection;
+  end;
+  TFloriaLayoutClusterArray = array of TFloriaLayoutCluster;
+
+  TFloriaTextLayout = record
+    TotalWidth  : Double;
+    VisualText  : string;
+    DetectedDir : TFloriaBiDiDirection;
+    CharCount   : Integer;
+    Clusters    : TFloriaLayoutClusterArray;
+  end;
+
+  TFloriaTextSpan = record
+    Left  : Double;
+    Right : Double;
+  end;
+  TFloriaTextSpanArray = array of TFloriaTextSpan;
+
+  TFloriaTextLayoutCacheSlot = record
+    Valid   : Boolean;
+    Hash    : Cardinal;
+    BaseDir : TFloriaBiDiBaseDir;
+    Text    : string;
+    Layout  : TFloriaTextLayout;
+    Stamp   : QWord;
+  end;
 
   // TFloriaFont: Encapsulates a loaded FreeType font with metrics and cache
   TFloriaFont = class
@@ -44,15 +82,25 @@ type
     FFallbackFont    : TFloriaFont;
     FFallbackIndex   : Integer;
     FDynamicLatinFont: TFloriaFont;
+    FLayoutCache     : array[0..FT_LAYOUT_CACHE_SLOTS - 1] of TFloriaTextLayoutCacheSlot;
+    FLayoutCacheClock: QWord;
     procedure LoadFont();
     procedure SetGamma(AValue: Double);
     function GetFallbackFont(): TFloriaFont;
     function GetDynamicLatinFont(): TFloriaFont;
+    function MeasureClusterAdvance(const AClusterText: string; ATargetH: Integer;
+                                   ALatinCM: font_cache_manager_ptr;
+                                   var APrevCM: font_cache_manager_ptr;
+                                   var AFirst: Boolean;
+                                   var AX, AY: Double): Double;
+    function ComputeTextLayout(const AText: string; ABaseDir: TFloriaBiDiBaseDir): TFloriaTextLayout;
   public
     constructor Create(const AFamily: string; ASize: Double; ABold, AItalic: Boolean;
                        const APath: string; AFaceIndex: Cardinal = 0; ADPI: Double = 96.0; AGamma: Double = 0.75);
     destructor Destroy(); override;
 
+    procedure ClearLayoutCache();
+    function GetTextLayout(const AText: string; ABaseDir: TFloriaBiDiBaseDir = fbbAuto): TFloriaTextLayout;
     function GetTextWidth(const AText: string): Double;
     function CacheManagerPtr(): font_cache_manager_ptr;
 
@@ -127,6 +175,17 @@ type
   TFtFontManager = TFloriaFontManager;
 
 function UTF8CharToUnicode(p: PChar; out CharLen: LongInt): Cardinal;
+function FloriaUTF8CharCount(const AText: string): Integer;
+function FloriaUTF8CharIdxToByteOffset(const AText: string; ACharIdx: Integer): Integer; // 1-based byte offset
+function FloriaUTF8ByteOffsetToCharIdx(const AText: string; AByteOffset0: Integer): Integer; // 0-based byte -> 0-based char
+function FloriaLayoutHitTest(const ALayout: TFloriaTextLayout; ARelX: Double; out AUpstream: Boolean): Integer; overload;
+function FloriaLayoutHitTest(const ALayout: TFloriaTextLayout; ARelX: Double): Integer; overload;
+function FloriaLayoutGetCaretX(const ALayout: TFloriaTextLayout; ACursorPos: Integer; AUpstream: Boolean = False): Double;
+procedure FloriaLayoutVisualStep(const ALayout: TFloriaTextLayout; ACursorPos: Integer; AUpstream: Boolean;
+                                 ADirDelta: Integer; out ANewPos: Integer; out ANewUpstream: Boolean);
+function FloriaLayoutStepClusterPos(const ALayout: TFloriaTextLayout; ACursorPos: Integer; AForward: Boolean): Integer;
+function FloriaLayoutGetSelectionSpans(const ALayout: TFloriaTextLayout; ASelStart, ASelEnd: Integer): TFloriaTextSpanArray;
+
 function FloriaFontManager(): TFloriaFontManager;
 function FloriaGetSystemFont(): TFloriaFont;
 function FloriaGetFallbackFont(ASize: Double): TFloriaFont;
@@ -149,7 +208,6 @@ procedure FtSetFontGamma(AGamma: Double);
 implementation
 
 uses
-  Floria.Unicode.BiDi,
   Floria.Image.Core,
   Floria.Text.Emoji;
 
@@ -239,6 +297,7 @@ begin
   FFallbackIndex := -1;
   FDynamicLatinFont := nil;
   FLoaded := False;
+  FLayoutCacheClock := 0;
 
   px := FSize * (FDPI / 72.0);
   FAscent := px * 0.8;
@@ -247,6 +306,7 @@ begin
 
   FEngine.Construct();
   FCacheManager.Construct(@FEngine);
+  ClearLayoutCache();
 
   if FFontPath <> '' then
     LoadFont();
@@ -254,9 +314,23 @@ end;
 
 destructor TFloriaFont.Destroy();
 begin
+  ClearLayoutCache();
   FCacheManager.Destruct();
   FEngine.Destruct();
   inherited Destroy();
+end;
+
+procedure TFloriaFont.ClearLayoutCache();
+var
+  I: Integer;
+begin
+  for I := 0 to FT_LAYOUT_CACHE_SLOTS - 1 do
+  begin
+    FLayoutCache[I].Valid := False;
+    FLayoutCache[I].Text := '';
+    FLayoutCache[I].Layout.VisualText := '';
+    SetLength(FLayoutCache[I].Layout.Clusters, 0);
+  end;
 end;
 
 procedure TFloriaFont.LoadFont();
@@ -298,6 +372,7 @@ begin
     // Reset cache so existing glyphs are re-rasterized with the new gamma
     FCacheManager.Destruct();
     FCacheManager.Construct(@FEngine);
+    ClearLayoutCache();
   end;
 end;
 
@@ -392,117 +467,677 @@ begin
     Result := nil;
 end;
 
-function TFloriaFont.GetTextWidth(const AText: string): Double;
+function FloriaHashTextLayoutKey(const AText: string; ABaseDir: TFloriaBiDiBaseDir): Cardinal;
 var
-  str_: PChar;
-  charLen: LongInt;
-  charId: Cardinal;
-  glyph, origGlyph, fbGlyph, latinGlyph: glyph_cache_ptr;
-  first, foundFb: Boolean;
-  x, y: Double;
-  fb, latinFont: TFloriaFont;
-  curCM, prevCM, latinCM: font_cache_manager_ptr;
-  measText: string;
-  depth: Integer;
-  targetH: Integer;
-  emojiImg: TFloriaImage;
+  I: Integer;
 begin
-  if not FLoaded or (AText = '') then
-    Exit(Length(AText) * (FSize * (FDPI / 72.0)) * 0.55);
-
-  if TFloriaBiDi.HasRTL(AText) then
-    measText := TFloriaBiDi.ProcessBidiAndShape(AText)
-  else
-    measText := AText;
-
-  x := 0.0;
-  y := 0.0;
-  first := True;
-  prevCM := nil;
-  str_ := PChar(measText);
-
-  targetH := Round(FHeight * 0.95);
-  if targetH < 8 then targetH := 8;
-
-  latinFont := DynamicLatinFont;
-  if Assigned(latinFont) and latinFont.Loaded then
-    latinCM := latinFont.CacheManagerPtr()
-  else
-    latinCM := nil;
-
-  while str_^ <> #0 do
+  Result := 2166136261;
+  for I := 1 to Length(AText) do
   begin
-    charId := UTF8CharToUnicode(str_, charLen);
-    Inc(str_, charLen);
+    Result := Result xor Byte(AText[I]);
+    Result := Result * 16777619;
+  end;
+  Result := Result xor Cardinal(Ord(ABaseDir));
+  Result := Result * 16777619;
+end;
 
-    if FloriaEmojiEngine.HasEmoji(charId) then
+function FloriaUTF8CharCount(const AText: string): Integer;
+var
+  P: PChar;
+  CLen: LongInt;
+begin
+  Result := 0;
+  if AText = '' then Exit;
+  P := PChar(AText);
+  while P^ <> #0 do
+  begin
+    UTF8CharToUnicode(P, CLen);
+    if CLen <= 0 then Break;
+    Inc(P, CLen);
+    Inc(Result);
+  end;
+end;
+
+function FloriaUTF8CharIdxToByteOffset(const AText: string; ACharIdx: Integer): Integer;
+var
+  P: PChar;
+  CLen: LongInt;
+  CurChar, ByteOff: Integer;
+begin
+  if (ACharIdx <= 0) or (AText = '') then Exit(1);
+  P := PChar(AText);
+  CurChar := 0;
+  ByteOff := 1;
+  while (P^ <> #0) and (CurChar < ACharIdx) do
+  begin
+    UTF8CharToUnicode(P, CLen);
+    if CLen <= 0 then Break;
+    Inc(P, CLen);
+    Inc(ByteOff, CLen);
+    Inc(CurChar);
+  end;
+  Result := ByteOff;
+end;
+
+function FloriaUTF8ByteOffsetToCharIdx(const AText: string; AByteOffset0: Integer): Integer;
+var
+  P: PChar;
+  CLen: LongInt;
+  ByteOff: Integer;
+begin
+  Result := 0;
+  if (AByteOffset0 <= 0) or (AText = '') then Exit(0);
+  P := PChar(AText);
+  ByteOff := 0;
+  while (P^ <> #0) and (ByteOff < AByteOffset0) do
+  begin
+    UTF8CharToUnicode(P, CLen);
+    if CLen <= 0 then Break;
+    Inc(P, CLen);
+    Inc(ByteOff, CLen);
+    Inc(Result);
+  end;
+end;
+
+function TFloriaFont.MeasureClusterAdvance(const AClusterText: string; ATargetH: Integer;
+                                           ALatinCM: font_cache_manager_ptr;
+                                           var APrevCM: font_cache_manager_ptr;
+                                           var AFirst: Boolean;
+                                           var AX, AY: Double): Double;
+var
+  StartX: Double;
+  Str_: PChar;
+  CharLen: LongInt;
+  CharId: Cardinal;
+  Glyph, OrigGlyph, FbGlyph, LatinGlyph: glyph_cache_ptr;
+  Fb: TFloriaFont;
+  CurCM: font_cache_manager_ptr;
+  Depth: Integer;
+  FoundFb: Boolean;
+  EmojiImg: TFloriaImage;
+begin
+  StartX := AX;
+  Str_ := PChar(AClusterText);
+  while Str_^ <> #0 do
+  begin
+    CharId := UTF8CharToUnicode(Str_, CharLen);
+    if CharLen <= 0 then Break;
+    Inc(Str_, CharLen);
+
+    if FloriaEmojiEngine.HasEmoji(CharId) then
     begin
-      emojiImg := FloriaEmojiEngine.GetEmojiImage(charId, targetH);
-      if Assigned(emojiImg) then
-        x := x + emojiImg.Width + 2.0
+      EmojiImg := FloriaEmojiEngine.GetEmojiImage(CharId, ATargetH);
+      if Assigned(EmojiImg) then
+        AX := AX + EmojiImg.Width + 2.0
       else
-        x := x + targetH * 1.05 + 2.0;
-      first := True;
-      prevCM := nil;
+        AX := AX + ATargetH * 1.05 + 2.0;
+      AFirst := True;
+      APrevCM := nil;
       Continue;
     end;
 
-    glyph := nil;
-    curCM := @FCacheManager;
+    Glyph := nil;
+    CurCM := @FCacheManager;
 
-    // Dynamic Latin swap: if active font is a script font, use system Latin font for ASCII/Latin
-    if (latinCM <> nil) and (charId >= 33) and (charId <= 255) then
+    if (ALatinCM <> nil) and (CharId >= 33) and (CharId <= 255) then
     begin
-      latinGlyph := latinCM^.glyph(charId);
-      if (latinGlyph <> nil) and (latinGlyph^.glyph_index <> 0) then
+      LatinGlyph := ALatinCM^.glyph(CharId);
+      if (LatinGlyph <> nil) and (LatinGlyph^.glyph_index <> 0) then
       begin
-        glyph := latinGlyph;
-        curCM := latinCM;
+        Glyph := LatinGlyph;
+        CurCM := ALatinCM;
       end;
     end;
 
-    if glyph = nil then
+    if Glyph = nil then
     begin
-      glyph := FCacheManager.glyph(charId);
-      curCM := @FCacheManager;
-      if (glyph = nil) or (glyph^.glyph_index = 0) then
+      Glyph := FCacheManager.glyph(CharId);
+      CurCM := @FCacheManager;
+      if (Glyph = nil) or (Glyph^.glyph_index = 0) then
       begin
-        origGlyph := glyph;
-        fb := FallbackFont;
-        depth := 0;
-        foundFb := False;
-        while Assigned(fb) and fb.Loaded and (fb <> Self) and (depth < 16) do
+        OrigGlyph := Glyph;
+        Fb := FallbackFont;
+        Depth := 0;
+        FoundFb := False;
+        while Assigned(Fb) and Fb.Loaded and (Fb <> Self) and (Depth < 16) do
         begin
-          fbGlyph := fb.CacheManagerPtr()^.glyph(charId);
-          if (fbGlyph <> nil) and (fbGlyph^.glyph_index <> 0) then
+          FbGlyph := Fb.CacheManagerPtr()^.glyph(CharId);
+          if (FbGlyph <> nil) and (FbGlyph^.glyph_index <> 0) then
           begin
-            glyph := fbGlyph;
-            curCM := fb.CacheManagerPtr();
-            foundFb := True;
+            Glyph := FbGlyph;
+            CurCM := Fb.CacheManagerPtr();
+            FoundFb := True;
             Break;
           end;
-          fb := fb.FallbackFont;
-          Inc(depth);
+          Fb := Fb.FallbackFont;
+          Inc(Depth);
         end;
-        if not foundFb then
+        if not FoundFb then
         begin
-          glyph := origGlyph;
-          curCM := @FCacheManager;
+          Glyph := OrigGlyph;
+          CurCM := @FCacheManager;
         end;
       end;
     end;
 
-    if glyph <> nil then
+    if Glyph <> nil then
     begin
-      if (not first) and (prevCM = curCM) then
-        curCM^.add_kerning(@x, @y);
-      first := False;
-      prevCM := curCM;
-      x := x + glyph^.advance_x;
+      if (not AFirst) and (APrevCM = CurCM) then
+        CurCM^.add_kerning(@AX, @AY);
+      AFirst := False;
+      APrevCM := CurCM;
+      AX := AX + Glyph^.advance_x;
+    end;
+  end;
+  Result := AX - StartX;
+end;
+
+function TFloriaFont.ComputeTextLayout(const AText: string; ABaseDir: TFloriaBiDiBaseDir): TFloriaTextLayout;
+var
+  VC: TFloriaVisualClusterArray;
+  P, MarkP: PChar;
+  CharLen: LongInt;
+  CP: Cardinal;
+  N, CCount, I, MaxEnd: Integer;
+  X, Y, ClusterLeft, FallbackCharW: Double;
+  First: Boolean;
+  PrevCM, LatinCM: font_cache_manager_ptr;
+  LatinFont: TFloriaFont;
+  TargetH: Integer;
+  HasBiDi: Boolean;
+  ClusterStr: string;
+  StartPos: Integer;
+begin
+  Result.TotalWidth := 0.0;
+  Result.VisualText := '';
+  Result.DetectedDir := TFloriaBiDi.DetectBaseDirection(AText, ABaseDir);
+  Result.CharCount := 0;
+  SetLength(Result.Clusters, 0);
+
+  if AText = '' then Exit;
+
+  if not FLoaded then
+  begin
+    FallbackCharW := (FSize * (FDPI / 72.0)) * 0.55;
+    TFloriaBiDi.BuildVisualClusters(AText, ABaseDir, VC, Result.VisualText, Result.DetectedDir);
+    SetLength(Result.Clusters, Length(VC));
+    X := 0.0;
+    MaxEnd := 0;
+    for I := 0 to High(VC) do
+    begin
+      ClusterLeft := X;
+      X := X + Length(VC[I].Text) * FallbackCharW;
+      Result.Clusters[I].VisualLeft   := ClusterLeft;
+      Result.Clusters[I].VisualRight  := X;
+      Result.Clusters[I].LogicalStart := VC[I].LogicalStart;
+      Result.Clusters[I].LogicalEnd   := VC[I].LogicalEnd;
+      Result.Clusters[I].Direction    := VC[I].Direction;
+      if VC[I].LogicalEnd > MaxEnd then MaxEnd := VC[I].LogicalEnd;
+    end;
+    Result.CharCount := MaxEnd;
+    Result.TotalWidth := X;
+    Exit;
+  end;
+
+  TargetH := Round(FHeight * 0.95);
+  if TargetH < 8 then TargetH := 8;
+
+  LatinFont := DynamicLatinFont;
+  if Assigned(LatinFont) and LatinFont.Loaded then
+    LatinCM := LatinFont.CacheManagerPtr()
+  else
+    LatinCM := nil;
+
+  X := 0.0;
+  Y := 0.0;
+  First := True;
+  PrevCM := nil;
+
+  HasBiDi := (ABaseDir = fbbRTL) or TFloriaBiDi.HasRTL(AText);
+  if not HasBiDi then
+  begin
+    // Fast path for pure LTR strings: group base + combining marks cleanly in one pass
+    Result.DetectedDir := fbdLTR;
+    Result.VisualText := AText;
+    SetLength(Result.Clusters, Length(AText));
+    CCount := 0;
+    N := 0;
+    P := PChar(AText);
+    while P^ <> #0 do
+    begin
+      StartPos := N;
+      MarkP := P;
+      CP := UTF8CharToUnicode(P, CharLen);
+      if CharLen <= 0 then Break;
+      Inc(P, CharLen);
+      Inc(N);
+
+      if not TFloriaBiDi.IsCombiningMark(CP) then
+      begin
+        while P^ <> #0 do
+        begin
+          CP := UTF8CharToUnicode(P, CharLen);
+          if (CharLen <= 0) or (not TFloriaBiDi.IsCombiningMark(CP)) then Break;
+          Inc(P, CharLen);
+          Inc(N);
+        end;
+      end;
+
+      SetString(ClusterStr, MarkP, P - MarkP);
+      ClusterLeft := X;
+      MeasureClusterAdvance(ClusterStr, TargetH, LatinCM, PrevCM, First, X, Y);
+      if X < ClusterLeft then X := ClusterLeft;
+
+      Result.Clusters[CCount].VisualLeft   := ClusterLeft;
+      Result.Clusters[CCount].VisualRight  := X;
+      Result.Clusters[CCount].LogicalStart := StartPos;
+      Result.Clusters[CCount].LogicalEnd   := N;
+      Result.Clusters[CCount].Direction    := fbdLTR;
+      Inc(CCount);
+    end;
+    SetLength(Result.Clusters, CCount);
+    Result.CharCount := N;
+    Result.TotalWidth := X;
+    Exit;
+  end;
+
+  // Mixed / RTL BiDi path
+  TFloriaBiDi.BuildVisualClusters(AText, ABaseDir, VC, Result.VisualText, Result.DetectedDir);
+  SetLength(Result.Clusters, Length(VC));
+  MaxEnd := 0;
+  for I := 0 to High(VC) do
+  begin
+    ClusterLeft := X;
+    MeasureClusterAdvance(VC[I].Text, TargetH, LatinCM, PrevCM, First, X, Y);
+    if X < ClusterLeft then X := ClusterLeft;
+
+    Result.Clusters[I].VisualLeft   := ClusterLeft;
+    Result.Clusters[I].VisualRight  := X;
+    Result.Clusters[I].LogicalStart := VC[I].LogicalStart;
+    Result.Clusters[I].LogicalEnd   := VC[I].LogicalEnd;
+    Result.Clusters[I].Direction    := VC[I].Direction;
+    if VC[I].LogicalEnd > MaxEnd then MaxEnd := VC[I].LogicalEnd;
+  end;
+  Result.CharCount := MaxEnd;
+  Result.TotalWidth := X;
+end;
+
+function TFloriaFont.GetTextLayout(const AText: string; ABaseDir: TFloriaBiDiBaseDir): TFloriaTextLayout;
+var
+  H: Cardinal;
+  BucketBase, I, Victim: Integer;
+  MinStamp: QWord;
+begin
+  if AText = '' then
+  begin
+    Result.TotalWidth := 0.0;
+    Result.VisualText := '';
+    Result.DetectedDir := TFloriaBiDi.DetectBaseDirection('', ABaseDir);
+    Result.CharCount := 0;
+    SetLength(Result.Clusters, 0);
+    Exit;
+  end;
+
+  if Length(AText) > 4096 then
+    Exit(ComputeTextLayout(AText, ABaseDir));
+
+  H := FloriaHashTextLayoutKey(AText, ABaseDir);
+  BucketBase := Integer(H and (FT_LAYOUT_CACHE_BUCKETS - 1)) * FT_LAYOUT_CACHE_WAYS;
+  Inc(FLayoutCacheClock);
+
+  Victim := BucketBase;
+  MinStamp := High(QWord);
+  for I := BucketBase to BucketBase + FT_LAYOUT_CACHE_WAYS - 1 do
+  begin
+    if FLayoutCache[I].Valid then
+    begin
+      if (FLayoutCache[I].Hash = H) and
+         (FLayoutCache[I].BaseDir = ABaseDir) and
+         (FLayoutCache[I].Text = AText) then
+      begin
+        FLayoutCache[I].Stamp := FLayoutCacheClock;
+        Exit(FLayoutCache[I].Layout);
+      end;
+      if FLayoutCache[I].Stamp < MinStamp then
+      begin
+        MinStamp := FLayoutCache[I].Stamp;
+        Victim := I;
+      end;
+    end
+    else
+    begin
+      Victim := I;
+      MinStamp := 0;
     end;
   end;
 
-  Result := x;
+  Result := ComputeTextLayout(AText, ABaseDir);
+  FLayoutCache[Victim].Valid   := True;
+  FLayoutCache[Victim].Hash    := H;
+  FLayoutCache[Victim].BaseDir := ABaseDir;
+  FLayoutCache[Victim].Text    := AText;
+  FLayoutCache[Victim].Layout  := Result;
+  FLayoutCache[Victim].Stamp   := FLayoutCacheClock;
+end;
+
+function TFloriaFont.GetTextWidth(const AText: string): Double;
+begin
+  if AText = '' then Exit(0.0);
+  if not FLoaded then
+    Exit(Length(AText) * (FSize * (FDPI / 72.0)) * 0.55);
+  Result := GetTextLayout(AText, fbbAuto).TotalWidth;
+end;
+
+function FloriaLayoutHitTest(const ALayout: TFloriaTextLayout; ARelX: Double; out AUpstream: Boolean): Integer;
+var
+  Lo, Hi, Mid, Count: Integer;
+  C: TFloriaLayoutCluster;
+begin
+  Count := Length(ALayout.Clusters);
+  if Count = 0 then
+  begin
+    AUpstream := False;
+    Exit(0);
+  end;
+
+  if ARelX <= ALayout.Clusters[0].VisualLeft then
+  begin
+    C := ALayout.Clusters[0];
+    if C.Direction = fbdRTL then
+    begin
+      AUpstream := True;
+      Exit(C.LogicalEnd);
+    end
+    else
+    begin
+      AUpstream := False;
+      Exit(C.LogicalStart);
+    end;
+  end;
+
+  if ARelX >= ALayout.TotalWidth then
+  begin
+    C := ALayout.Clusters[Count - 1];
+    if C.Direction = fbdRTL then
+    begin
+      AUpstream := False;
+      Exit(C.LogicalStart);
+    end
+    else
+    begin
+      AUpstream := True;
+      Exit(C.LogicalEnd);
+    end;
+  end;
+
+  Lo := 0;
+  Hi := Count - 1;
+  while Lo <= Hi do
+  begin
+    Mid := (Lo + Hi) shr 1;
+    C := ALayout.Clusters[Mid];
+    if ARelX < C.VisualLeft then
+      Hi := Mid - 1
+    else if ARelX > C.VisualRight then
+      Lo := Mid + 1
+    else
+    begin
+      if ARelX < (C.VisualLeft + C.VisualRight) * 0.5 then
+      begin
+        if C.Direction = fbdRTL then
+        begin
+          AUpstream := True;
+          Exit(C.LogicalEnd);
+        end
+        else
+        begin
+          AUpstream := False;
+          Exit(C.LogicalStart);
+        end;
+      end
+      else
+      begin
+        if C.Direction = fbdRTL then
+        begin
+          AUpstream := False;
+          Exit(C.LogicalStart);
+        end
+        else
+        begin
+          AUpstream := True;
+          Exit(C.LogicalEnd);
+        end;
+      end;
+    end;
+  end;
+
+  AUpstream := True;
+  Result := ALayout.CharCount;
+end;
+
+function FloriaLayoutHitTest(const ALayout: TFloriaTextLayout; ARelX: Double): Integer;
+var
+  DummyUpstream: Boolean;
+begin
+  Result := FloriaLayoutHitTest(ALayout, ARelX, DummyUpstream);
+end;
+
+function FindCaretXPass(const ALayout: TFloriaTextLayout; ACursorPos: Integer;
+                        AUpstream: Boolean; out AX: Double): Boolean;
+var
+  I, SpanLen: Integer;
+  C: TFloriaLayoutCluster;
+  Frac: Double;
+begin
+  for I := 0 to High(ALayout.Clusters) do
+  begin
+    C := ALayout.Clusters[I];
+    SpanLen := C.LogicalEnd - C.LogicalStart;
+    if AUpstream then
+    begin
+      if (ACursorPos > C.LogicalStart) and (ACursorPos <= C.LogicalEnd) then
+      begin
+        if (ACursorPos = C.LogicalEnd) or (SpanLen <= 1) then
+        begin
+          if C.Direction = fbdRTL then AX := C.VisualLeft else AX := C.VisualRight;
+        end
+        else
+        begin
+          Frac := (ACursorPos - C.LogicalStart) / SpanLen;
+          if C.Direction = fbdRTL then
+            AX := C.VisualRight - Frac * (C.VisualRight - C.VisualLeft)
+          else
+            AX := C.VisualLeft + Frac * (C.VisualRight - C.VisualLeft);
+        end;
+        Exit(True);
+      end;
+    end
+    else
+    begin
+      if (ACursorPos >= C.LogicalStart) and (ACursorPos < C.LogicalEnd) then
+      begin
+        if (ACursorPos = C.LogicalStart) or (SpanLen <= 1) then
+        begin
+          if C.Direction = fbdRTL then AX := C.VisualRight else AX := C.VisualLeft;
+        end
+        else
+        begin
+          Frac := (ACursorPos - C.LogicalStart) / SpanLen;
+          if C.Direction = fbdRTL then
+            AX := C.VisualRight - Frac * (C.VisualRight - C.VisualLeft)
+          else
+            AX := C.VisualLeft + Frac * (C.VisualRight - C.VisualLeft);
+        end;
+        Exit(True);
+      end;
+    end;
+  end;
+  Result := False;
+end;
+
+function FloriaLayoutGetCaretX(const ALayout: TFloriaTextLayout; ACursorPos: Integer; AUpstream: Boolean): Double;
+begin
+  if Length(ALayout.Clusters) = 0 then Exit(0.0);
+  if ACursorPos < 0 then ACursorPos := 0;
+  if ACursorPos > ALayout.CharCount then ACursorPos := ALayout.CharCount;
+
+  if FindCaretXPass(ALayout, ACursorPos, AUpstream, Result) then Exit;
+  if FindCaretXPass(ALayout, ACursorPos, not AUpstream, Result) then Exit;
+
+  if ALayout.DetectedDir = fbdRTL then
+    Result := 0.0
+  else
+    Result := ALayout.TotalWidth;
+end;
+
+procedure FloriaLayoutVisualStep(const ALayout: TFloriaTextLayout; ACursorPos: Integer; AUpstream: Boolean;
+                                 ADirDelta: Integer; out ANewPos: Integer; out ANewUpstream: Boolean);
+var
+  CurX, MidX: Double;
+  I: Integer;
+  C: TFloriaLayoutCluster;
+begin
+  ANewPos := ACursorPos;
+  ANewUpstream := AUpstream;
+  if Length(ALayout.Clusters) = 0 then Exit;
+
+  CurX := FloriaLayoutGetCaretX(ALayout, ACursorPos, AUpstream);
+
+  if ADirDelta > 0 then
+  begin
+    for I := 0 to High(ALayout.Clusters) do
+    begin
+      C := ALayout.Clusters[I];
+      MidX := (C.VisualLeft + C.VisualRight) * 0.5;
+      if MidX > CurX + 0.1 then
+      begin
+        if C.Direction = fbdRTL then
+        begin
+          ANewPos := C.LogicalStart;
+          ANewUpstream := False;
+        end
+        else
+        begin
+          ANewPos := C.LogicalEnd;
+          ANewUpstream := True;
+        end;
+        Exit;
+      end;
+    end;
+  end
+  else if ADirDelta < 0 then
+  begin
+    for I := High(ALayout.Clusters) downto 0 do
+    begin
+      C := ALayout.Clusters[I];
+      MidX := (C.VisualLeft + C.VisualRight) * 0.5;
+      if MidX < CurX - 0.1 then
+      begin
+        if C.Direction = fbdRTL then
+        begin
+          ANewPos := C.LogicalEnd;
+          ANewUpstream := True;
+        end
+        else
+        begin
+          ANewPos := C.LogicalStart;
+          ANewUpstream := False;
+        end;
+        Exit;
+      end;
+    end;
+  end;
+end;
+
+function FloriaLayoutStepClusterPos(const ALayout: TFloriaTextLayout; ACursorPos: Integer; AForward: Boolean): Integer;
+var
+  I: Integer;
+  C: TFloriaLayoutCluster;
+begin
+  if Length(ALayout.Clusters) = 0 then Exit(0);
+  if AForward then
+  begin
+    if ACursorPos >= ALayout.CharCount then Exit(ALayout.CharCount);
+    for I := 0 to High(ALayout.Clusters) do
+    begin
+      C := ALayout.Clusters[I];
+      if (ACursorPos >= C.LogicalStart) and (ACursorPos < C.LogicalEnd) then
+        Exit(C.LogicalEnd);
+    end;
+    Result := Math.Min(ACursorPos + 1, ALayout.CharCount);
+  end
+  else
+  begin
+    if ACursorPos <= 0 then Exit(0);
+    for I := 0 to High(ALayout.Clusters) do
+    begin
+      C := ALayout.Clusters[I];
+      if (ACursorPos > C.LogicalStart) and (ACursorPos <= C.LogicalEnd) then
+        Exit(C.LogicalStart);
+    end;
+    Result := Math.Max(ACursorPos - 1, 0);
+  end;
+end;
+
+function FloriaLayoutGetSelectionSpans(const ALayout: TFloriaTextLayout; ASelStart, ASelEnd: Integer): TFloriaTextSpanArray;
+var
+  Count, I, CStart, CEnd, SpanLen: Integer;
+  S, E: Integer;
+  C: TFloriaLayoutCluster;
+  SL, SR, F1, F2, CW: Double;
+begin
+  SetLength(Result, 0);
+  if (ASelStart >= ASelEnd) or (Length(ALayout.Clusters) = 0) then Exit;
+
+  SetLength(Result, Length(ALayout.Clusters));
+  Count := 0;
+
+  for I := 0 to High(ALayout.Clusters) do
+  begin
+    C := ALayout.Clusters[I];
+    S := Math.Max(ASelStart, C.LogicalStart);
+    E := Math.Min(ASelEnd, C.LogicalEnd);
+    if S >= E then Continue;
+
+    CStart := C.LogicalStart;
+    CEnd := C.LogicalEnd;
+    SpanLen := CEnd - CStart;
+    if (S = CStart) and (E = CEnd) or (SpanLen <= 1) then
+    begin
+      SL := C.VisualLeft;
+      SR := C.VisualRight;
+    end
+    else
+    begin
+      CW := C.VisualRight - C.VisualLeft;
+      F1 := (S - CStart) / SpanLen;
+      F2 := (E - CStart) / SpanLen;
+      if C.Direction = fbdRTL then
+      begin
+        SL := C.VisualRight - F2 * CW;
+        SR := C.VisualRight - F1 * CW;
+      end
+      else
+      begin
+        SL := C.VisualLeft + F1 * CW;
+        SR := C.VisualLeft + F2 * CW;
+      end;
+    end;
+
+    if SR <= SL then Continue;
+
+    // Coalesce touching visual spans into one rectangle
+    if (Count > 0) and (Abs(Result[Count - 1].Right - SL) < 0.05) then
+      Result[Count - 1].Right := Math.Max(Result[Count - 1].Right, SR)
+    else
+    begin
+      Result[Count].Left := SL;
+      Result[Count].Right := SR;
+      Inc(Count);
+    end;
+  end;
+
+  SetLength(Result, Count);
 end;
 
 function TFloriaFont.CacheManagerPtr(): font_cache_manager_ptr;

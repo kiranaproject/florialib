@@ -68,6 +68,7 @@ type
     FWidth       : Integer;
     FHeight      : Integer;
     FSurface     : TFloriaImage;
+    FCachedCanvas: TFloriaCanvasAgg;
     FTextureID   : Cardinal;
     FSkyline     : TFloriaSkylineNodeArray;
     FSkylineCount: Integer;
@@ -76,6 +77,7 @@ type
 
     function FitSkyline(NodeIdx, W, H: Integer; out BestY: Integer): Boolean;
     procedure AddSkylineLevel(NodeIdx, X, Y, W: Integer);
+    function GetCanvas(): TFloriaCanvasAgg;
   public
     constructor Create(AIndex, AWidth, AHeight: Integer);
     destructor Destroy(); override;
@@ -88,15 +90,17 @@ type
     property Width    : Integer read FWidth;
     property Height   : Integer read FHeight;
     property Surface  : TFloriaImage read FSurface;
+    property Canvas   : TFloriaCanvasAgg read GetCanvas;
     property TextureID: Cardinal read FTextureID;
     property Dirty    : Boolean read FDirty;
     property DirtyRect: TRectD read FDirtyRect;
   end;
 
   TFloriaTextCacheEntry = record
-    Text: string;
+    Hash   : Cardinal;
+    Text   : string;
     FontKey: string;
-    Alloc: TFloriaAtlasAlloc;
+    Alloc  : TFloriaAtlasAlloc;
   end;
 
   TFloriaAtlasPageArray = array of TFloriaAtlasPage;
@@ -112,8 +116,12 @@ type
     FPadding       : Integer;
     FTextCache     : array of TFloriaTextCacheEntry;
     FTextCacheCount: Integer;
+    FBuckets       : array of Integer;
 
     function AddPage(APageWidth: Integer = 0; APageHeight: Integer = 0): TFloriaAtlasPage;
+    procedure RehashTextCache(ANewBucketCount: Integer);
+    procedure InsertTextCacheEntry(AHash: Cardinal; const AText, AFontKey: string; const AAlloc: TFloriaAtlasAlloc);
+    function LookupTextCache(AHash: Cardinal; const AText, AFontKey: string; out Alloc: TFloriaAtlasAlloc): Boolean;
   public
     constructor Create(APageSize: Integer = DEFAULT_ATLAS_PAGE_SIZE; APadding: Integer = DEFAULT_ATLAS_PADDING);
     destructor Destroy(); override;
@@ -177,6 +185,7 @@ begin
   FHeight       := AHeight;
   FSurface      := TFloriaImage.Create(AWidth, AHeight);
   FSurface.Clear(0, 0, 0, 0);
+  FCachedCanvas := nil;
   FTextureID    := 0;
   FSkylineCount := 1;
   SetLength(FSkyline, 16);
@@ -203,6 +212,8 @@ destructor TFloriaAtlasPage.Destroy();
 var
   gl: TGLEngine;
 begin
+  if Assigned(FCachedCanvas) then
+    FreeAndNil(FCachedCanvas);
   if FTextureID <> 0 then
   begin
     gl := FloriaGL();
@@ -214,6 +225,13 @@ begin
     FreeAndNil(FSurface);
   SetLength(FSkyline, 0);
   inherited Destroy();
+end;
+
+function TFloriaAtlasPage.GetCanvas(): TFloriaCanvasAgg;
+begin
+  if not Assigned(FCachedCanvas) then
+    FCachedCanvas := TFloriaCanvasAgg.Create(FSurface);
+  Result := FCachedCanvas;
 end;
 
 function TFloriaAtlasPage.FitSkyline(NodeIdx, W, H: Integer; out BestY: Integer): Boolean;
@@ -418,6 +436,25 @@ end;
 // -----------------------------------------------------------------------------
 // TFloriaGPUAtlas Implementation
 // -----------------------------------------------------------------------------
+function AtlasHashTextKey(const AText, AFontKey: string): Cardinal;
+var
+  I: Integer;
+begin
+  Result := 2166136261;
+  for I := 1 to Length(AFontKey) do
+  begin
+    Result := Result xor Byte(AFontKey[I]);
+    Result := Result * 16777619;
+  end;
+  Result := Result xor $FF;
+  Result := Result * 16777619;
+  for I := 1 to Length(AText) do
+  begin
+    Result := Result xor Byte(AText[I]);
+    Result := Result * 16777619;
+  end;
+end;
+
 constructor TFloriaGPUAtlas.Create(APageSize: Integer = DEFAULT_ATLAS_PAGE_SIZE; APadding: Integer = DEFAULT_ATLAS_PADDING);
 begin
   inherited Create();
@@ -430,6 +467,7 @@ begin
   SetLength(FPages, 0);
   FTextCacheCount := 0;
   SetLength(FTextCache, 0);
+  SetLength(FBuckets, 0);
 end;
 
 destructor TFloriaGPUAtlas.Destroy();
@@ -449,6 +487,84 @@ begin
   SetLength(FPages, 0);
   FTextCacheCount := 0;
   SetLength(FTextCache, 0);
+  SetLength(FBuckets, 0);
+end;
+
+procedure TFloriaGPUAtlas.RehashTextCache(ANewBucketCount: Integer);
+var
+  I, Mask, Slot: Integer;
+begin
+  SetLength(FBuckets, ANewBucketCount);
+  for I := 0 to ANewBucketCount - 1 do
+    FBuckets[I] := -1;
+
+  Mask := ANewBucketCount - 1;
+  for I := 0 to FTextCacheCount - 1 do
+  begin
+    Slot := Integer(FTextCache[I].Hash and Cardinal(Mask));
+    while FBuckets[Slot] <> -1 do
+      Slot := (Slot + 1) and Mask;
+    FBuckets[Slot] := I;
+  end;
+end;
+
+function TFloriaGPUAtlas.LookupTextCache(AHash: Cardinal; const AText, AFontKey: string;
+                                         out Alloc: TFloriaAtlasAlloc): Boolean;
+var
+  Mask, Slot, Idx: Integer;
+begin
+  if Length(FBuckets) = 0 then Exit(False);
+  Mask := Length(FBuckets) - 1;
+  Slot := Integer(AHash and Cardinal(Mask));
+  while True do
+  begin
+    Idx := FBuckets[Slot];
+    if Idx = -1 then Exit(False);
+    if (FTextCache[Idx].Hash = AHash) and
+       (FTextCache[Idx].FontKey = AFontKey) and
+       (FTextCache[Idx].Text = AText) then
+    begin
+      Alloc := FTextCache[Idx].Alloc;
+      Exit(True);
+    end;
+    Slot := (Slot + 1) and Mask;
+  end;
+end;
+
+procedure TFloriaGPUAtlas.InsertTextCacheEntry(AHash: Cardinal; const AText, AFontKey: string;
+                                              const AAlloc: TFloriaAtlasAlloc);
+var
+  NewCap, Mask, Slot, Idx: Integer;
+begin
+  if FTextCacheCount >= Length(FTextCache) then
+  begin
+    if Length(FTextCache) = 0 then
+      NewCap := 64
+    else
+      NewCap := Length(FTextCache) * 2;
+    SetLength(FTextCache, NewCap);
+  end;
+
+  if (Length(FBuckets) = 0) or ((FTextCacheCount + 1) * 10 >= Length(FBuckets) * 7) then
+  begin
+    if Length(FBuckets) = 0 then
+      RehashTextCache(128)
+    else
+      RehashTextCache(Length(FBuckets) * 2);
+  end;
+
+  Idx := FTextCacheCount;
+  FTextCache[Idx].Hash    := AHash;
+  FTextCache[Idx].Text    := AText;
+  FTextCache[Idx].FontKey := AFontKey;
+  FTextCache[Idx].Alloc   := AAlloc;
+  Inc(FTextCacheCount);
+
+  Mask := Length(FBuckets) - 1;
+  Slot := Integer(AHash and Cardinal(Mask));
+  while FBuckets[Slot] <> -1 do
+    Slot := (Slot + 1) and Mask;
+  FBuckets[Slot] := Idx;
 end;
 
 function TFloriaGPUAtlas.AddPage(APageWidth: Integer = 0; APageHeight: Integer = 0): TFloriaAtlasPage;
@@ -592,54 +708,49 @@ begin
   if not Allocate(W, H, Alloc) then Exit(False);
 
   Page := FPages[Alloc.PageIndex];
-  Canvas := TFloriaCanvasAgg.Create(Page.Surface);
+  Canvas := Page.Canvas;
+  TransPath := APath.Clone();
   try
-    // Translate path to target allocated rectangle
-    TransPath := APath.Clone();
+    TransPath.Translate(Alloc.Rect.Left - Bounds.Left, Alloc.Rect.Top - Bounds.Top);
+    AggPath.Construct();
     try
-      TransPath.Translate(Alloc.Rect.Left - Bounds.Left, Alloc.Rect.Top - Bounds.Top);
-      AggPath.Construct();
-      try
-        TransPath.ExportToAggPath(AggPath);
-        FillChar(AggStyle, SizeOf(AggStyle), 0);
-        if AFillColor.A > 0 then
-        begin
-          AggStyle.Fill.Kind := pkColor;
-          AggStyle.Fill.Color.R := AFillColor.R;
-          AggStyle.Fill.Color.G := AFillColor.G;
-          AggStyle.Fill.Color.B := AFillColor.B;
-          AggStyle.Fill.Color.A := AFillColor.A;
-          AggStyle.FillOpacity := AFillColor.A / 255.0;
-          if AFillRule = frEvenOdd then
-            AggStyle.FillRule := sfrEvenOdd
-          else
-            AggStyle.FillRule := sfrNonZero;
-        end
+      TransPath.ExportToAggPath(AggPath);
+      FillChar(AggStyle, SizeOf(AggStyle), 0);
+      if AFillColor.A > 0 then
+      begin
+        AggStyle.Fill.Kind := pkColor;
+        AggStyle.Fill.Color.R := AFillColor.R;
+        AggStyle.Fill.Color.G := AFillColor.G;
+        AggStyle.Fill.Color.B := AFillColor.B;
+        AggStyle.Fill.Color.A := AFillColor.A;
+        AggStyle.FillOpacity := AFillColor.A / 255.0;
+        if AFillRule = frEvenOdd then
+          AggStyle.FillRule := sfrEvenOdd
         else
-          AggStyle.Fill.Kind := pkNone;
+          AggStyle.FillRule := sfrNonZero;
+      end
+      else
+        AggStyle.Fill.Kind := pkNone;
 
-        if (AStrokeWidth > 0.0) and (AStrokeColor.A > 0) then
-        begin
-          AggStyle.Stroke.Kind := pkColor;
-          AggStyle.Stroke.Color.R := AStrokeColor.R;
-          AggStyle.Stroke.Color.G := AStrokeColor.G;
-          AggStyle.Stroke.Color.B := AStrokeColor.B;
-          AggStyle.Stroke.Color.A := AStrokeColor.A;
-          AggStyle.StrokeWidth := AStrokeWidth;
-          AggStyle.StrokeOpacity := AStrokeColor.A / 255.0;
-        end
-        else
-          AggStyle.Stroke.Kind := pkNone;
+      if (AStrokeWidth > 0.0) and (AStrokeColor.A > 0) then
+      begin
+        AggStyle.Stroke.Kind := pkColor;
+        AggStyle.Stroke.Color.R := AStrokeColor.R;
+        AggStyle.Stroke.Color.G := AStrokeColor.G;
+        AggStyle.Stroke.Color.B := AStrokeColor.B;
+        AggStyle.Stroke.Color.A := AStrokeColor.A;
+        AggStyle.StrokeWidth := AStrokeWidth;
+        AggStyle.StrokeOpacity := AStrokeColor.A / 255.0;
+      end
+      else
+        AggStyle.Stroke.Kind := pkNone;
 
-        Canvas.RenderPath(AggPath, AggStyle);
-      finally
-        AggPath.Destruct();
-      end;
+      Canvas.RenderPath(AggPath, AggStyle);
     finally
-      TransPath.Free();
+      AggPath.Destruct();
     end;
   finally
-    Canvas.Free();
+    TransPath.Free();
   end;
 
   Page.MarkDirty(Alloc.Rect);
@@ -648,13 +759,17 @@ end;
 
 function TFloriaGPUAtlas.RasterizeText(const AText: string; AFont: TFloriaFont;
                                       out Alloc: TFloriaAtlasAlloc): Boolean;
+const
+  MAX_TEXT_CACHE_ENTRIES = 4096;
+  MAX_TEXT_ATLAS_PAGES   = 16;
 var
-  W, H, Row, I: Integer;
+  W, H, Row: Integer;
   Page: TFloriaAtlasPage;
   Canvas: TFloriaCanvasAgg;
   TextW: Double;
   Font: TFloriaFont;
   FKey: string;
+  KeyHash: Cardinal;
 begin
   if AText = '' then
   begin
@@ -670,17 +785,17 @@ begin
   else
     FKey := 'default';
 
-  // 1. Search text cache
-  for I := 0 to FTextCacheCount - 1 do
-  begin
-    if (FTextCache[I].Text = AText) and (FTextCache[I].FontKey = FKey) then
-    begin
-      Alloc := FTextCache[I].Alloc;
-      Exit(True);
-    end;
-  end;
+  KeyHash := AtlasHashTextKey(AText, FKey);
 
-  // 2. Measure & allocate in atlas
+  // 1. Search hash-indexed text cache
+  if LookupTextCache(KeyHash, AText, FKey, Alloc) then
+    Exit(True);
+
+  // 2. Evict cleanly when cache/pages exceed bounds
+  if (FTextCacheCount >= MAX_TEXT_CACHE_ENTRIES) or (FPageCount >= MAX_TEXT_ATLAS_PAGES) then
+    Clear();
+
+  // 3. Measure & allocate in atlas
   TextW := Font.GetTextWidth(AText);
   W := Ceil(TextW) + 4;
   H := Ceil(Font.Height) + 4;
@@ -691,36 +806,26 @@ begin
   end;
 
   if not Allocate(W, H, Alloc) then
-    Exit(False);
+  begin
+    Clear();
+    if not Allocate(W, H, Alloc) then
+      Exit(False);
+  end;
 
-  // 3. Clear target slot
+  // 4. Clear target slot
   Page := FPages[Alloc.PageIndex];
   for Row := Round(Alloc.Rect.Top) to Round(Alloc.Rect.Bottom) - 1 do
     FillChar(PByte(Page.Surface.PixelBuffer)[Row * Page.Surface.Stride + Round(Alloc.Rect.Left) * 4], W * 4, 0);
 
-  // 4. Rasterize text in pure white so alpha channel holds font coverage
-  Canvas := TFloriaCanvasAgg.Create(Page.Surface);
-  try
-    Canvas.DrawText(Alloc.Rect.Left + 2.0, Alloc.Rect.Top + Round(Font.Ascent) + 2.0, AText, Font,
-                    1.0, 1.0, 1.0);
-  finally
-    Canvas.Free();
-  end;
+  // 5. Rasterize text in pure white using page's persistent scratch canvas
+  Canvas := Page.Canvas;
+  Canvas.DrawText(Alloc.Rect.Left + 2.0, Alloc.Rect.Top + Round(Font.Ascent) + 2.0, AText, Font,
+                  1.0, 1.0, 1.0);
 
   Page.MarkDirty(Alloc.Rect);
 
-  // 5. Cache result
-  if FTextCacheCount >= Length(FTextCache) then
-  begin
-    if Length(FTextCache) = 0 then
-      SetLength(FTextCache, 64)
-    else
-      SetLength(FTextCache, Length(FTextCache) * 2);
-  end;
-  FTextCache[FTextCacheCount].Text := AText;
-  FTextCache[FTextCacheCount].FontKey := FKey;
-  FTextCache[FTextCacheCount].Alloc := Alloc;
-  Inc(FTextCacheCount);
+  // 6. Insert into hash-indexed text cache
+  InsertTextCacheEntry(KeyHash, AText, FKey, Alloc);
 
   Result := True;
 end;

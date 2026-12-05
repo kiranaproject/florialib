@@ -72,6 +72,17 @@ type
   end;
   TFloriaBiDiRunArray = array of TFloriaBiDiRun;
 
+  // A shaped grapheme/ligature cluster in visual left-to-right order mapped back
+  // to logical code point indices in the original string.
+  TFloriaVisualCluster = record
+    Text         : string;               // Shaped UTF-8 text (base + combining marks, or ligature)
+    LogicalStart : Integer;              // Inclusive 0-based code point index in source string
+    LogicalEnd   : Integer;              // Exclusive 0-based code point index in source string
+    Direction    : TFloriaBiDiDirection; // Visual direction of owning BiDi run
+    RunIndex     : Integer;              // Owning index into GetVisualRuns()
+  end;
+  TFloriaVisualClusterArray = array of TFloriaVisualCluster;
+
   // TFloriaBiDi: Main Bidirectional processor
   TFloriaBiDi = class
   public
@@ -82,14 +93,32 @@ type
     // or ACodePoint if no mirror exists.
     class function GetMirroredChar(ACodePoint: Cardinal): Cardinal;
 
+    // Returns True for non-spacing combining marks (Arabic Tashkeel, Hebrew Niqqud, Unicode Mn/Mc marks).
+    class function IsCombiningMark(ACodePoint: Cardinal): Boolean;
+
+    // Returns True for whitespace or punctuation word delimiters (Latin, Arabic, CJK, general).
+    class function IsWordSeparator(ACodePoint: Cardinal): Boolean;
+
+    // Resolves the base paragraph direction for AText according to ABaseDir (P2-P3).
+    class function DetectBaseDirection(const AText: string;
+                                       ABaseDir: TFloriaBiDiBaseDir = fbbAuto): TFloriaBiDiDirection;
+
     // Segments AText into visual unidirectional runs.
     // The runs are ordered from left to right as they should appear on screen.
     // The characters inside each run remain in logical order for OpenType shaping.
     class function GetVisualRuns(const AText: string;
                                 ABaseDir: TFloriaBiDiBaseDir = fbbAuto): TFloriaBiDiRunArray;
 
+    // Builds shaped visual clusters in screen left-to-right order, mapping each
+    // cluster back to its [LogicalStart, LogicalEnd) code point range in AText.
+    class procedure BuildVisualClusters(const AText: string;
+                                        ABaseDir: TFloriaBiDiBaseDir;
+                                        out AClusters: TFloriaVisualClusterArray;
+                                        out AVisualString: string;
+                                        out ADetectedDir: TFloriaBiDiDirection);
+
     // Completely reorders AText into a visual display string, reversing RTL runs
-    // and applying glyph mirroring. Used when rendering without a text shaper.
+    // and applying glyph mirroring while keeping combining marks attached to bases.
     class function ReorderToVisualString(const AText: string;
                                         ABaseDir: TFloriaBiDiBaseDir = fbbAuto): string;
 
@@ -100,8 +129,8 @@ type
     // joining cursive letters (initial, medial, final, isolated) and Lam-Alef ligatures.
     class function ShapeArabic(const AText: string): string;
 
-    // Full end-to-end BiDi pipeline: shapes Arabic characters, then performs
-    // UAX #9 bidirectional reordering and bracket mirroring for visual display.
+    // Full end-to-end BiDi pipeline: resolves UAX #9 runs, shapes Arabic characters
+    // per run with combining-mark preservation, and produces a visual display string.
     class function ProcessBidiAndShape(const AText: string;
                                        ABaseDir: TFloriaBiDiBaseDir = fbbAuto): string;
   end;
@@ -351,6 +380,67 @@ begin
   end;
 end;
 
+class function TFloriaBiDi.IsCombiningMark(ACodePoint: Cardinal): Boolean;
+begin
+  if GetBidiClass(ACodePoint) = fbcNSM then
+    Exit(True);
+  Result :=
+    ((ACodePoint >= $0300) and (ACodePoint <= $036F)) or  // Combining Diacritical Marks
+    ((ACodePoint >= $0591) and (ACodePoint <= $05C7) and (ACodePoint <> $05BE) and (ACodePoint <> $05C0) and (ACodePoint <> $05C3) and (ACodePoint <> $05C6)) or
+    ((ACodePoint >= $0610) and (ACodePoint <= $061A)) or
+    ((ACodePoint >= $064B) and (ACodePoint <= $065F)) or
+    (ACodePoint = $0670) or
+    ((ACodePoint >= $06D6) and (ACodePoint <= $06ED)) or
+    ((ACodePoint >= $1AB0) and (ACodePoint <= $1AFF)) or
+    ((ACodePoint >= $1DC0) and (ACodePoint <= $1DFF)) or
+    ((ACodePoint >= $20D0) and (ACodePoint <= $20FF)) or
+    ((ACodePoint >= $FE20) and (ACodePoint <= $FE2F));
+end;
+
+class function TFloriaBiDi.IsWordSeparator(ACodePoint: Cardinal): Boolean;
+begin
+  case ACodePoint of
+    $0009, $000A, $000D, $0020, $00A0:
+      Exit(True);
+    Ord('!'), Ord('"'), Ord('#'), Ord('$'), Ord('%'), Ord('&'), Ord(''''),
+    Ord('('), Ord(')'), Ord('*'), Ord('+'), Ord(','), Ord('-'), Ord('.'),
+    Ord('/'), Ord(':'), Ord(';'), Ord('<'), Ord('='), Ord('>'), Ord('?'),
+    Ord('@'), Ord('['), Ord('\'), Ord(']'), Ord('^'), Ord('`'), Ord('{'),
+    Ord('|'), Ord('}'), Ord('~'):
+      Exit(True);
+    $060C, $061B, $061F, $066A..$066D: // Arabic comma, semicolon, question mark, percent/decimal/thousands
+      Exit(True);
+  else
+    Result :=
+      ((ACodePoint >= $2000) and (ACodePoint <= $206F)) or // General punctuation & spaces
+      ((ACodePoint >= $3000) and (ACodePoint <= $303F));   // CJK punctuation
+  end;
+end;
+
+class function TFloriaBiDi.DetectBaseDirection(const AText: string;
+                                               ABaseDir: TFloriaBiDiBaseDir): TFloriaBiDiDirection;
+var
+  P: PChar;
+  CP: Cardinal;
+  BC: TFloriaBidiClass;
+begin
+  case ABaseDir of
+    fbbLTR: Exit(fbdLTR);
+    fbbRTL: Exit(fbdRTL);
+  else
+    P := PChar(AText);
+    while FloriaUTF8NextChar(P, CP) do
+    begin
+      BC := GetBidiClass(CP);
+      if BC in [fbcR, fbcAL] then
+        Exit(fbdRTL)
+      else if BC = fbcL then
+        Exit(fbdLTR);
+    end;
+    Result := fbdLTR;
+  end;
+end;
+
 class function TFloriaBiDi.HasRTL(const AText: string): Boolean;
 var
   P: PChar;
@@ -403,11 +493,11 @@ begin
   if AText = '' then Exit;
 
   // 1. Decode UTF-8 string into code points and initial classes
+  SetLength(Entries, Length(AText));
   P := PChar(AText);
   N := 0;
   while FloriaUTF8NextChar(P, CP) do
   begin
-    SetLength(Entries, N + 1);
     Entries[N].CodePoint := CP;
     Entries[N].OrigClass := GetBidiClass(CP);
     Entries[N].CurClass  := Entries[N].OrigClass;
@@ -415,6 +505,7 @@ begin
     Entries[N].Index     := N;
     Inc(N);
   end;
+  SetLength(Entries, N);
 
   if N = 0 then Exit;
 
@@ -647,40 +738,6 @@ begin
   end;
 end;
 
-class function TFloriaBiDi.ReorderToVisualString(const AText: string;
-                                               ABaseDir: TFloriaBiDiBaseDir): string;
-var
-  Runs: TFloriaBiDiRunArray;
-  I, K: Integer;
-  P: PChar;
-  CP: Cardinal;
-  Chars: array of Cardinal;
-  NumChars: Integer;
-begin
-  Result := '';
-  Runs := GetVisualRuns(AText, ABaseDir);
-  for I := 0 to High(Runs) do
-  begin
-    if Runs[I].Direction = fbdLTR then
-      Result := Result + Runs[I].Text
-    else
-    begin
-      // In RTL run without shaper: reverse code points and apply mirroring
-      P := PChar(Runs[I].Text);
-      NumChars := 0;
-      while FloriaUTF8NextChar(P, CP) do
-      begin
-        SetLength(Chars, NumChars + 1);
-        Chars[NumChars] := GetMirroredChar(CP);
-        Inc(NumChars);
-      end;
-
-      for K := NumChars - 1 downto 0 do
-        Result := Result + FloriaUnicodeToUTF8(Chars[K]);
-    end;
-  end;
-end;
-
 const
   AJ_NONE  = 0;
   AJ_RIGHT = 1;
@@ -758,42 +815,56 @@ begin
   end;
 end;
 
-class function TFloriaBiDi.ShapeArabic(const AText: string): string;
+function BuildRunVisualClusters(const ARunText: string; ABaseLogicalStart: Integer;
+                                ADir: TFloriaBiDiDirection; ARunIndex: Integer;
+                                AShapeArabic, AMirrorRTL: Boolean): TFloriaVisualClusterArray;
 var
   Chars: array of Cardinal;
-  Count, I, PrevIdx, NextIdx: Integer;
+  Count, ClusterCount, I, J, PrevIdx, NextIdx, EndIdx: Integer;
   P: PChar;
-  CP, Lig: Cardinal;
+  CP, OutCP, Lig: Cardinal;
   PrevJoins, NextJoins: Boolean;
   CurData, PrevData, NextData: TArabicFormRecord;
+  ClusterText: string;
+  Tmp: TFloriaVisualCluster;
 begin
-  Result := '';
-  if AText = '' then Exit;
+  SetLength(Result, 0);
+  if ARunText = '' then Exit;
 
-  P := PChar(AText);
+  SetLength(Chars, Length(ARunText));
+  P := PChar(ARunText);
   Count := 0;
   while FloriaUTF8NextChar(P, CP) do
   begin
-    SetLength(Chars, Count + 1);
     Chars[Count] := CP;
     Inc(Count);
   end;
   if Count = 0 then Exit;
+  SetLength(Chars, Count);
 
+  SetLength(Result, Count);
+  ClusterCount := 0;
   I := 0;
+
   while I < Count do
   begin
     CP := Chars[I];
 
-    if IsArabicTransparent(CP) then
+    // Leading/orphan combining mark without base
+    if TFloriaBiDi.IsCombiningMark(CP) then
     begin
-      Result := Result + FloriaUnicodeToUTF8(CP);
+      Result[ClusterCount].Text         := FloriaUnicodeToUTF8(CP);
+      Result[ClusterCount].LogicalStart := ABaseLogicalStart + I;
+      Result[ClusterCount].LogicalEnd   := ABaseLogicalStart + I + 1;
+      Result[ClusterCount].Direction    := ADir;
+      Result[ClusterCount].RunIndex     := ARunIndex;
+      Inc(ClusterCount);
       Inc(I);
       Continue;
     end;
 
-    // Check Lam-Alef ligature ($0644 followed by Alef variant)
-    if CP = $0644 then
+    // Check Lam-Alef ligature ($0644 + optional marks + Alef variant)
+    if AShapeArabic and (CP = $0644) then
     begin
       NextIdx := I + 1;
       while (NextIdx < Count) and IsArabicTransparent(Chars[NextIdx]) do
@@ -812,14 +883,31 @@ begin
           if PrevJoins then
             Lig := GetLamAlefLigature(Chars[NextIdx], True);
 
-          Result := Result + FloriaUnicodeToUTF8(Lig);
-          I := NextIdx + 1;
+          ClusterText := FloriaUnicodeToUTF8(Lig);
+          for J := I + 1 to NextIdx - 1 do
+            ClusterText := ClusterText + FloriaUnicodeToUTF8(Chars[J]);
+
+          EndIdx := NextIdx + 1;
+          while (EndIdx < Count) and TFloriaBiDi.IsCombiningMark(Chars[EndIdx]) do
+          begin
+            ClusterText := ClusterText + FloriaUnicodeToUTF8(Chars[EndIdx]);
+            Inc(EndIdx);
+          end;
+
+          Result[ClusterCount].Text         := ClusterText;
+          Result[ClusterCount].LogicalStart := ABaseLogicalStart + I;
+          Result[ClusterCount].LogicalEnd   := ABaseLogicalStart + EndIdx;
+          Result[ClusterCount].Direction    := ADir;
+          Result[ClusterCount].RunIndex     := ARunIndex;
+          Inc(ClusterCount);
+          I := EndIdx;
           Continue;
         end;
       end;
     end;
 
-    if GetArabicFormData(CP, CurData) then
+    OutCP := CP;
+    if AShapeArabic and GetArabicFormData(CP, CurData) then
     begin
       PrevIdx := I - 1;
       while (PrevIdx >= 0) and IsArabicTransparent(Chars[PrevIdx]) do
@@ -832,31 +920,144 @@ begin
       NextJoins := (NextIdx < Count) and GetArabicFormData(Chars[NextIdx], NextData) and (NextData.JoinType in [AJ_RIGHT, AJ_DUAL]);
 
       if PrevJoins and NextJoins and (CurData.JoinType = AJ_DUAL) then
-        Result := Result + FloriaUnicodeToUTF8(CurData.Medial)
+        OutCP := CurData.Medial
       else if PrevJoins then
-        Result := Result + FloriaUnicodeToUTF8(CurData.Final_)
+        OutCP := CurData.Final_
       else if NextJoins and (CurData.JoinType = AJ_DUAL) then
-        Result := Result + FloriaUnicodeToUTF8(CurData.Initial)
+        OutCP := CurData.Initial
       else
-        Result := Result + FloriaUnicodeToUTF8(CurData.Isolated);
+        OutCP := CurData.Isolated;
     end
-    else
-      Result := Result + FloriaUnicodeToUTF8(CP);
+    else if AMirrorRTL and (ADir = fbdRTL) then
+      OutCP := TFloriaBiDi.GetMirroredChar(CP);
 
-    Inc(I);
+    ClusterText := FloriaUnicodeToUTF8(OutCP);
+    EndIdx := I + 1;
+    while (EndIdx < Count) and TFloriaBiDi.IsCombiningMark(Chars[EndIdx]) do
+    begin
+      ClusterText := ClusterText + FloriaUnicodeToUTF8(Chars[EndIdx]);
+      Inc(EndIdx);
+    end;
+
+    Result[ClusterCount].Text         := ClusterText;
+    Result[ClusterCount].LogicalStart := ABaseLogicalStart + I;
+    Result[ClusterCount].LogicalEnd   := ABaseLogicalStart + EndIdx;
+    Result[ClusterCount].Direction    := ADir;
+    Result[ClusterCount].RunIndex     := ARunIndex;
+    Inc(ClusterCount);
+    I := EndIdx;
   end;
+
+  SetLength(Result, ClusterCount);
+
+  // Visual RTL runs emit clusters right-to-left while keeping marks after each base
+  if (ADir = fbdRTL) and (ClusterCount > 1) then
+  begin
+    I := 0;
+    J := ClusterCount - 1;
+    while I < J do
+    begin
+      Tmp := Result[I];
+      Result[I] := Result[J];
+      Result[J] := Tmp;
+      Inc(I);
+      Dec(J);
+    end;
+  end;
+end;
+
+function JoinClusterText(const AClusters: TFloriaVisualClusterArray): string;
+var
+  I, TotalLen, PosIdx: Integer;
+begin
+  if Length(AClusters) = 0 then Exit('');
+  TotalLen := 0;
+  for I := 0 to High(AClusters) do
+    Inc(TotalLen, Length(AClusters[I].Text));
+  SetLength(Result, TotalLen);
+  PosIdx := 1;
+  for I := 0 to High(AClusters) do
+  begin
+    if Length(AClusters[I].Text) > 0 then
+    begin
+      Move(AClusters[I].Text[1], Result[PosIdx], Length(AClusters[I].Text));
+      Inc(PosIdx, Length(AClusters[I].Text));
+    end;
+  end;
+end;
+
+class procedure TFloriaBiDi.BuildVisualClusters(const AText: string;
+                                                ABaseDir: TFloriaBiDiBaseDir;
+                                                out AClusters: TFloriaVisualClusterArray;
+                                                out AVisualString: string;
+                                                out ADetectedDir: TFloriaBiDiDirection);
+var
+  Runs: TFloriaBiDiRunArray;
+  Part: TFloriaVisualClusterArray;
+  R, J, TotalCount: Integer;
+begin
+  SetLength(AClusters, 0);
+  AVisualString := '';
+  ADetectedDir := DetectBaseDirection(AText, ABaseDir);
+  if AText = '' then Exit;
+
+  Runs := GetVisualRuns(AText, ABaseDir);
+  TotalCount := 0;
+  for R := 0 to High(Runs) do
+  begin
+    Part := BuildRunVisualClusters(Runs[R].Text, Runs[R].StartChar, Runs[R].Direction, R, True, True);
+    if Length(Part) > 0 then
+    begin
+      SetLength(AClusters, TotalCount + Length(Part));
+      for J := 0 to High(Part) do
+        AClusters[TotalCount + J] := Part[J];
+      Inc(TotalCount, Length(Part));
+    end;
+  end;
+  AVisualString := JoinClusterText(AClusters);
+end;
+
+class function TFloriaBiDi.ReorderToVisualString(const AText: string;
+                                               ABaseDir: TFloriaBiDiBaseDir): string;
+var
+  Runs: TFloriaBiDiRunArray;
+  Part: TFloriaVisualClusterArray;
+  I: Integer;
+begin
+  Result := '';
+  if AText = '' then Exit;
+  Runs := GetVisualRuns(AText, ABaseDir);
+  for I := 0 to High(Runs) do
+  begin
+    if Runs[I].Direction = fbdLTR then
+      Result := Result + Runs[I].Text
+    else
+    begin
+      Part := BuildRunVisualClusters(Runs[I].Text, Runs[I].StartChar, fbdRTL, I, False, True);
+      Result := Result + JoinClusterText(Part);
+    end;
+  end;
+end;
+
+class function TFloriaBiDi.ShapeArabic(const AText: string): string;
+var
+  Clusters: TFloriaVisualClusterArray;
+begin
+  if AText = '' then Exit('');
+  Clusters := BuildRunVisualClusters(AText, 0, fbdLTR, 0, True, False);
+  Result := JoinClusterText(Clusters);
 end;
 
 class function TFloriaBiDi.ProcessBidiAndShape(const AText: string;
                                                ABaseDir: TFloriaBiDiBaseDir = fbbAuto): string;
 var
-  shaped: string;
+  Clusters: TFloriaVisualClusterArray;
+  DetectedDir: TFloriaBiDiDirection;
 begin
-  if (AText = '') or (not HasRTL(AText)) then
+  if (AText = '') or ((ABaseDir <> fbbRTL) and not HasRTL(AText)) then
     Exit(AText);
 
-  shaped := ShapeArabic(AText);
-  Result := ReorderToVisualString(shaped, ABaseDir);
+  BuildVisualClusters(AText, ABaseDir, Clusters, Result, DetectedDir);
 end;
 
 end.

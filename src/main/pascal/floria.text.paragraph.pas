@@ -862,8 +862,20 @@ var
     ExtraPerSpace := 0.0;
 
     case FStyle.Alignment of
-      ftaRight, ftaEnd:
+      ftaRight:
         AlignOffset := RemainingW;
+      ftaStart:
+      begin
+        if (FStyle.Direction = ftdRTL) or
+           ((FStyle.Direction = ftdAuto) and (TFloriaBiDi.DetectBaseDirection(FPlainText, fbbAuto) = fbdRTL)) then
+          AlignOffset := RemainingW;
+      end;
+      ftaEnd:
+      begin
+        if (FStyle.Direction = ftdLTR) or
+           ((FStyle.Direction = ftdAuto) and (TFloriaBiDi.DetectBaseDirection(FPlainText, fbbAuto) = fbdLTR)) then
+          AlignOffset := RemainingW;
+      end;
       ftaCenter:
         AlignOffset := RemainingW * 0.5;
       ftaJustify:
@@ -879,7 +891,7 @@ var
             ExtraPerSpace := RemainingW / SpaceCount;
         end;
       end;
-      else // ftaLeft, ftaStart
+      else // ftaLeft
         AlignOffset := 0.0;
     end;
 
@@ -1246,18 +1258,27 @@ begin
     FillChar(Result, SizeOf(Result), 0);
 end;
 
+function ParagraphDirToBiDi(ADir: TFloriaTextDirection): TFloriaBiDiBaseDir; inline;
+begin
+  case ADir of
+    ftdLTR: Result := fbbLTR;
+    ftdRTL: Result := fbbRTL;
+  else
+    Result := fbbAuto;
+  end;
+end;
+
 function TFloriaParagraph.GetPositionForOffset(X, Y: Double): TFloriaTextPosition;
 var
   LineIdx, FragIdx: Integer;
   Line: TFloriaLayoutLine;
   Frag: TFloriaLineFragment;
   BestLine: Integer;
-  AccumW: Double;
-  P: PChar;
-  CharLen: LongInt;
-  CharW: Double;
-  CharId: Cardinal;
-  BytePos: Integer;
+  FragFont: TFloriaFont;
+  FragLayout: TFloriaTextLayout;
+  CharIdx, RelByte: Integer;
+  Upstream: Boolean;
+  BaseDir: TFloriaBiDiBaseDir;
 begin
   Result.TextOffset := 0;
   Result.AffinityDownstream := True;
@@ -1292,11 +1313,27 @@ begin
     Exit;
   end;
 
-  // 2. Locate character within line by X coordinate
+  BaseDir := ParagraphDirToBiDi(FStyle.Direction);
+
+  // 2. Locate fragment and cluster within line by X coordinate
   if X <= Line.Fragments[0].Left then
   begin
-    Result.TextOffset := Line.Fragments[0].ByteStart;
-    Result.AffinityDownstream := False;
+    Frag := Line.Fragments[0];
+    FragFont := Frag.ResolvedFont;
+    if not Assigned(FragFont) then FragFont := FloriaGetSystemFont();
+    if Assigned(FragFont) and (not Frag.IsPlaceholder) and (Frag.Text <> '') then
+    begin
+      FragLayout := FragFont.GetTextLayout(Frag.Text, BaseDir);
+      CharIdx := FloriaLayoutHitTest(FragLayout, 0.0, Upstream);
+      RelByte := FloriaUTF8CharIdxToByteOffset(Frag.Text, CharIdx) - 1;
+      Result.TextOffset := Frag.ByteStart + RelByte;
+      Result.AffinityDownstream := not Upstream;
+    end
+    else
+    begin
+      Result.TextOffset := Frag.ByteStart;
+      Result.AffinityDownstream := False;
+    end;
     Exit;
   end;
 
@@ -1305,64 +1342,90 @@ begin
     Frag := Line.Fragments[FragIdx];
     if (X >= Frag.Left) and (X <= Frag.Left + Frag.Width) then
     begin
-      // Character-level inspection within fragment
-      P := PChar(Frag.Text);
-      AccumW := Frag.Left;
-      BytePos := Frag.ByteStart;
-
-      while P^ <> #0 do
+      if Frag.IsPlaceholder or (Frag.Text = '') then
       begin
-        CharId := UTF8CharToUnicode(P, CharLen);
-        if Assigned(Frag.ResolvedFont) then
-          CharW := Frag.ResolvedFont.GetTextWidth(Copy(P, 1, CharLen))
-        else
-          CharW := 8.0;
-
-        if X <= AccumW + (CharW * 0.5) then
+        if X <= Frag.Left + (Frag.Width * 0.5) then
         begin
-          Result.TextOffset := BytePos;
+          Result.TextOffset := Frag.ByteStart;
           Result.AffinityDownstream := False;
-          Exit;
         end
-        else if X <= AccumW + CharW then
+        else
         begin
-          Result.TextOffset := BytePos + CharLen;
+          Result.TextOffset := Frag.ByteStart + Frag.ByteLength;
           Result.AffinityDownstream := True;
-          Exit;
         end;
-
-        AccumW := AccumW + CharW;
-        Inc(BytePos, CharLen);
-        Inc(P, CharLen);
+        Exit;
       end;
 
-      Result.TextOffset := Frag.ByteStart + Frag.ByteLength;
-      Result.AffinityDownstream := True;
+      FragFont := Frag.ResolvedFont;
+      if not Assigned(FragFont) then FragFont := FloriaGetSystemFont();
+      if Assigned(FragFont) then
+      begin
+        FragLayout := FragFont.GetTextLayout(Frag.Text, BaseDir);
+        CharIdx := FloriaLayoutHitTest(FragLayout, X - Frag.Left, Upstream);
+        RelByte := FloriaUTF8CharIdxToByteOffset(Frag.Text, CharIdx) - 1;
+        Result.TextOffset := Frag.ByteStart + RelByte;
+        Result.AffinityDownstream := not Upstream;
+      end
+      else
+      begin
+        Result.TextOffset := Frag.ByteStart;
+        Result.AffinityDownstream := False;
+      end;
       Exit;
     end;
   end;
 
-  // Past the end of the line
+  // Past the right edge of the last fragment
   Frag := Line.Fragments[High(Line.Fragments)];
-  Result.TextOffset := Frag.ByteStart + Frag.ByteLength;
-  Result.AffinityDownstream := True;
+  FragFont := Frag.ResolvedFont;
+  if not Assigned(FragFont) then FragFont := FloriaGetSystemFont();
+  if Assigned(FragFont) and (not Frag.IsPlaceholder) and (Frag.Text <> '') then
+  begin
+    FragLayout := FragFont.GetTextLayout(Frag.Text, BaseDir);
+    CharIdx := FloriaLayoutHitTest(FragLayout, FragLayout.TotalWidth, Upstream);
+    RelByte := FloriaUTF8CharIdxToByteOffset(Frag.Text, CharIdx) - 1;
+    Result.TextOffset := Frag.ByteStart + RelByte;
+    Result.AffinityDownstream := not Upstream;
+  end
+  else
+  begin
+    Result.TextOffset := Frag.ByteStart + Frag.ByteLength;
+    Result.AffinityDownstream := True;
+  end;
 end;
 
 function TFloriaParagraph.GetRectsForRange(AStartOffset, AEndOffset: Integer): TRectDArray;
 var
   RectList: array of TRectD;
   RectCount: Integer;
-  LineIdx, FragIdx: Integer;
+  LineIdx, FragIdx, SIdx: Integer;
   Line: TFloriaLayoutLine;
   Frag: TFloriaLineFragment;
-  SelStart, SelEnd: Integer;
-  X1, X2: Double;
-  P: PChar;
-  CharLen: LongInt;
-  CharW: Double;
-  BytePos: Integer;
-  CurX: Double;
-  FoundX1, FoundX2: Boolean;
+  SelStart, SelEnd, FragSelStartByte, FragSelEndByte: Integer;
+  FragFont: TFloriaFont;
+  FragLayout: TFloriaTextLayout;
+  C1, C2: Integer;
+  Spans: TFloriaTextSpanArray;
+  BaseDir: TFloriaBiDiBaseDir;
+  RLeft, RRight, RTop, RBot: Double;
+
+  procedure EmitLineRect(ALeft, ARight, ATop, ABot: Double);
+  begin
+    if ARight <= ALeft then Exit;
+    if (RectCount > 0) and
+       (Abs(RectList[RectCount - 1].Top - ATop) < 0.05) and
+       (Abs(RectList[RectCount - 1].Bottom - ABot) < 0.05) and
+       (Abs(RectList[RectCount - 1].Right - ALeft) < 0.1) then
+    begin
+      RectList[RectCount - 1].Right := Max(RectList[RectCount - 1].Right, ARight);
+      Exit;
+    end;
+    Inc(RectCount);
+    SetLength(RectList, RectCount);
+    RectList[RectCount - 1] := RectD(ALeft, ATop, ARight, ABot);
+  end;
+
 begin
   RectCount := 0;
   SetLength(RectList, 0);
@@ -1373,6 +1436,8 @@ begin
     Exit;
   end;
 
+  BaseDir := ParagraphDirToBiDi(FStyle.Direction);
+
   for LineIdx := 0 to High(FLines) do
   begin
     Line := FLines[LineIdx];
@@ -1381,65 +1446,42 @@ begin
 
     SelStart := Max(AStartOffset, Line.Metrics.StartIndex);
     SelEnd   := Min(AEndOffset, Line.Metrics.EndIndex);
-
-    X1 := Line.Metrics.Left;
-    X2 := Line.Metrics.Left + Line.Metrics.Width;
-    FoundX1 := False;
-    FoundX2 := False;
+    RTop     := Line.Metrics.Top;
+    RBot     := Line.Metrics.Top + Line.Metrics.Height;
 
     for FragIdx := 0 to High(Line.Fragments) do
     begin
       Frag := Line.Fragments[FragIdx];
-      if (SelStart >= Frag.ByteStart) and (SelStart <= Frag.ByteStart + Frag.ByteLength) then
+      FragSelStartByte := Max(SelStart, Frag.ByteStart) - Frag.ByteStart;
+      FragSelEndByte   := Min(SelEnd, Frag.ByteStart + Frag.ByteLength) - Frag.ByteStart;
+      if FragSelStartByte >= FragSelEndByte then Continue;
+
+      if Frag.IsPlaceholder or (Frag.Text = '') then
       begin
-        // Resolve precise X1
-        CurX := Frag.Left;
-        BytePos := Frag.ByteStart;
-        P := PChar(Frag.Text);
-        while (P^ <> #0) and (BytePos < SelStart) do
-        begin
-          UTF8CharToUnicode(P, CharLen);
-          if Assigned(Frag.ResolvedFont) then
-            CharW := Frag.ResolvedFont.GetTextWidth(Copy(P, 1, CharLen))
-          else
-            CharW := 8.0;
-          CurX := CurX + CharW;
-          Inc(BytePos, CharLen);
-          Inc(P, CharLen);
-        end;
-        X1 := CurX;
-        FoundX1 := True;
+        EmitLineRect(Frag.Left, Frag.Left + Frag.Width, RTop, RBot);
+        Continue;
       end;
 
-      if (SelEnd >= Frag.ByteStart) and (SelEnd <= Frag.ByteStart + Frag.ByteLength) then
+      FragFont := Frag.ResolvedFont;
+      if not Assigned(FragFont) then FragFont := FloriaGetSystemFont();
+      if not Assigned(FragFont) then
       begin
-        // Resolve precise X2
-        CurX := Frag.Left;
-        BytePos := Frag.ByteStart;
-        P := PChar(Frag.Text);
-        while (P^ <> #0) and (BytePos < SelEnd) do
-        begin
-          UTF8CharToUnicode(P, CharLen);
-          if Assigned(Frag.ResolvedFont) then
-            CharW := Frag.ResolvedFont.GetTextWidth(Copy(P, 1, CharLen))
-          else
-            CharW := 8.0;
-          CurX := CurX + CharW;
-          Inc(BytePos, CharLen);
-          Inc(P, CharLen);
-        end;
-        X2 := CurX;
-        FoundX2 := True;
-        Break;
+        EmitLineRect(Frag.Left, Frag.Left + Frag.Width, RTop, RBot);
+        Continue;
+      end;
+
+      FragLayout := FragFont.GetTextLayout(Frag.Text, BaseDir);
+      C1 := FloriaUTF8ByteOffsetToCharIdx(Frag.Text, FragSelStartByte);
+      C2 := FloriaUTF8ByteOffsetToCharIdx(Frag.Text, FragSelEndByte);
+      Spans := FloriaLayoutGetSelectionSpans(FragLayout, C1, C2);
+
+      for SIdx := 0 to High(Spans) do
+      begin
+        RLeft := Frag.Left + Spans[SIdx].Left;
+        RRight := Frag.Left + Spans[SIdx].Right;
+        EmitLineRect(RLeft, RRight, RTop, RBot);
       end;
     end;
-
-    if not FoundX1 then X1 := Line.Metrics.Left;
-    if not FoundX2 then X2 := Line.Metrics.Left + Line.Metrics.Width;
-
-    Inc(RectCount);
-    SetLength(RectList, RectCount);
-    RectList[RectCount - 1] := RectD(X1, Line.Metrics.Top, X2, Line.Metrics.Top + Line.Metrics.Height);
   end;
 
   SetLength(Result, RectCount);
