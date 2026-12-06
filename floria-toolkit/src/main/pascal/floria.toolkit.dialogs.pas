@@ -72,7 +72,6 @@ type
     FFooterHBox:           TFtHBox;
     FVerificationCheckBox: TFtCheckBox;
 
-    procedure BuildUI();
     procedure SetupDefaultButtons();
     function GetEffectiveTitle(): string;
     function GetDialogIconSvg(): string;
@@ -90,6 +89,7 @@ type
     procedure AddButton(const ACaption: string; AModalResult: Integer;
       AIsDefault: Boolean = False; AIsDestructive: Boolean = False);
     procedure ClearButtons();
+    procedure BuildUI();
 
     function ShowModal(): Integer;
 
@@ -105,6 +105,7 @@ type
     property DefaultResult: Integer read FDefaultResult write FDefaultResult;
     property CancelResult: Integer read FCancelResult write FCancelResult;
     property Window: TFtCustomWindow read FWindow;
+    property FooterHBox: TFtHBox read FFooterHBox;
   end;
 
   TFtDialogType = (
@@ -260,6 +261,8 @@ type
     property EntryName:       TFtTextInput read FEntryName;
     property SearchEntry:     TFtTextInput read FSearchEntry;
     property FilterCombo:     TFtComboBox read FCmbFilter;
+    property BtnCancel:       TFtButton read FBtnCancel;
+    property BtnAction:       TFtButton read FBtnAction;
   end;
 
   { Convenience subclasses }
@@ -784,7 +787,7 @@ procedure TFtFileDialog.BuildUI();
 var
   title: string;
   actionCaption: string;
-  splitterX: Integer;
+  splitterX, btnW: Integer;
   isDark: Boolean;
 begin
   if Assigned(FWindow) then Exit;
@@ -1023,17 +1026,17 @@ begin
 
   FBtnCancel := TFtButton.Create(FBottomHBox);
   FBtnCancel.Text := 'Cancel';
-  FBtnCancel.SetBounds(0, 0, 84, 30);
-  FBtnCancel.PreferredWidth := 84;
+  FBtnCancel.SetBounds(0, 0, 80, 30);
+  FBtnCancel.PreferredWidth := 80;
   FBtnCancel.PreferredHeight := 30;
   FBtnCancel.OnClick := @HandleBtnCancel;
 
   FBtnAction := TFtButton.Create(FBottomHBox);
   FBtnAction.Text := actionCaption;
-  FBtnAction.SetBounds(0, 0, 90, 30);
-  FBtnAction.PreferredWidth := 90;
+  btnW := Max(80, Round(FBtnAction.GetPreferredWidth() + 24));
+  FBtnAction.SetBounds(0, 0, btnW, 30);
+  FBtnAction.PreferredWidth := btnW;
   FBtnAction.PreferredHeight := 30;
-  FBtnAction.InlineStyle := 'background-color: #2563eb; color: #ffffff; border-color: #1d4ed8; font-weight: bold;';
   FBtnAction.OnClick := @HandleBtnAction;
 
   { Apply initial positions and layout }
@@ -2492,7 +2495,7 @@ begin
   if FDetails <> '' then
     detailsH := 28 + 10;
 
-  buttonsH := 32 + 16;
+  buttonsH := 30 + 16;
   dlgH := 40 + contentH + detailsH + verificationH + buttonsH;
   if dlgH < 170 then dlgH := 170;
 
@@ -2569,7 +2572,7 @@ begin
 
   FFooterHBox := TFtHBox.Create(FRootVBox);
   FFooterHBox.AlignItems := ftaiCenter;
-  FFooterHBox.Gap := 10.0;
+  FFooterHBox.Gap := 8.0;
 
   if FVerificationText <> '' then
   begin
@@ -2587,14 +2590,10 @@ begin
     btn.Text := FButtons[i].Text;
     btn.Tag := FButtons[i].ModalResult;
     btn.OnClick := @HandleButtonClick;
-    btn.PreferredHeight := 32;
-    btnW := Max(80, Round(btn.GetPreferredWidth() + 20));
-    btn.SetBounds(0, 0, btnW, 32);
+    btn.PreferredHeight := 30;
+    btnW := Max(80, Round(btn.GetPreferredWidth() + 24));
+    btn.SetBounds(0, 0, btnW, 30);
     btn.PreferredWidth := btnW;
-    if FButtons[i].IsDefault then
-      btn.InlineStyle := 'background-color: #2563eb; color: #ffffff; border-color: #1d4ed8; font-weight: bold;'
-    else if FButtons[i].IsDestructive then
-      btn.InlineStyle := 'background-color: #ef4444; color: #ffffff; border-color: #dc2626; font-weight: bold;';
   end;
 
   if Assigned(GActiveWindow) and (GActiveWindow <> FWindow) and (GActiveWindow.Width > 0) then

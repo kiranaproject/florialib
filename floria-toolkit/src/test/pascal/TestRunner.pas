@@ -5196,6 +5196,8 @@ end;
 procedure TFtDialogsTest.TestMessageDialogCustomButtons();
 var
   dlg: TFtMessageDialog;
+  i, btnCount: Integer;
+  w: TFtWidget;
 begin
   dlg := TFtMessageDialog.Create('Save Changes', 'Save modifications?',
     'You have unsaved changes in your document.', ftmdQuestion, ftmbCustom);
@@ -5206,6 +5208,20 @@ begin
     dlg.AddButton('Save', mrYes, True, False);
 
     AssertEquals('DefaultResult set by IsDefault button', mrYes, dlg.DefaultResult);
+    dlg.BuildUI();
+    btnCount := 0;
+    for i := 0 to dlg.FooterHBox.Children.Count - 1 do
+    begin
+      w := TFtWidget(dlg.FooterHBox.Children[i]);
+      if w is TFtButton then
+      begin
+        Inc(btnCount);
+        AssertEquals('Message dialog footer button height', 30, w.Height);
+        AssertTrue('Message dialog footer button min width >= 80', w.Width >= 80);
+        AssertEquals('Message dialog footer button uses theme style without InlineStyle', '', w.InlineStyle);
+      end;
+    end;
+    AssertEquals('All 3 custom footer buttons created', 3, btnCount);
   finally
     dlg.Free();
   end;
@@ -5347,6 +5363,13 @@ begin
       AssertTrue('Found PDF', foundPdf);
       AssertTrue('Found Pascal source', foundPas);
       AssertTrue('Found PNG image', foundPng);
+
+      AssertEquals('FileDialog Cancel button width', 80, dlg.BtnCancel.Width);
+      AssertEquals('FileDialog Cancel button height', 30, dlg.BtnCancel.Height);
+      AssertEquals('FileDialog Cancel button uses theme styling', '', dlg.BtnCancel.InlineStyle);
+      AssertEquals('FileDialog Action button height', 30, dlg.BtnAction.Height);
+      AssertTrue('FileDialog Action button min width >= 80', dlg.BtnAction.Width >= 80);
+      AssertEquals('FileDialog Action button uses theme styling', '', dlg.BtnAction.InlineStyle);
     finally
       dlg.Free();
     end;
