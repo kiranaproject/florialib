@@ -25,7 +25,7 @@ CSS bridge              (THTMLElement implements ICSSElement via TXMLElement)
 ```
 
 The DOM classes extend the XML DOM so HTML documents can participate in the
-same CSS element contract used by [`Floria.CSS.Cascade`](../src/main/pascal/floria.css.cascade.pas).
+same CSS element contract used by [`Floria.CSS.Cascade`](../floria-dom/src/main/pascal/floria.css.cascade.pas).
 That allows selectors, cascade resolution, and inherited styles to work on HTML
 trees without a separate adapter.
 
@@ -35,10 +35,10 @@ trees without a separate adapter.
 
 | Unit | Role |
 |---|---|
-| [`Floria.HTML.Types`](../src/main/pascal/floria.html.types.pas) | Token kinds, `THTMLToken`, `THTMLPosition`, attributes, `EHTMLException` |
-| [`Floria.HTML.Tokenizer`](../src/main/pascal/floria.html.tokenizer.pas) | Streaming tokenizer with raw-text handling for `script`/`style` |
-| [`Floria.HTML.Parser`](../src/main/pascal/floria.html.parser.pas) | `THTMLParser` tree construction and fragment parsing |
-| [`Floria.HTML.DOM`](../src/main/pascal/floria.html.dom.pas) | `THTMLDocument`, `THTMLElement`, and typed element classes |
+| [`Floria.HTML.Types`](../floria-dom/src/main/pascal/floria.html.types.pas) | Token kinds, `THTMLToken`, `THTMLPosition`, attributes, `EHTMLException` |
+| [`Floria.HTML.Tokenizer`](../floria-dom/src/main/pascal/floria.html.tokenizer.pas) | Streaming tokenizer with raw-text handling for `script`/`style` |
+| [`Floria.HTML.Parser`](../floria-dom/src/main/pascal/floria.html.parser.pas) | `THTMLParser` tree construction and fragment parsing |
+| [`Floria.HTML.DOM`](../floria-dom/src/main/pascal/floria.html.dom.pas) | `THTMLDocument`, `THTMLElement`, and typed element classes |
 
 ---
 
@@ -129,7 +129,7 @@ operations:
   - `THTMLTableElement`, `THTMLTableRowElement`, `THTMLTableCellElement`
   - `THTMLScriptElement`, `THTMLStyleElement`
 
-Inspect [`floria.html.dom.pas`](../src/main/pascal/floria.html.dom.pas) for the
+Inspect [`floria.html.dom.pas`](../floria-dom/src/main/pascal/floria.html.dom.pas) for the
 complete class set.
 
 ---

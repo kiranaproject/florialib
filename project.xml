@@ -1,28 +1,26 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <project>
-  <name>florialib</name>
+  <name>florialib-parent</name>
   <version>0.0.1-SNAPSHOT</version>
   <author>Dio Affriza</author>
   <license>MPL 2.0</license>
 
   <build>
-    <projectType>library</projectType>
-    <outputDirectory>target</outputDirectory>
+    <packaging>pom</packaging>
   </build>
 
-  <test>
-    <testSource>TestRunner.pas</testSource>
-    <frameworkOptions>
-      <option>--all --format=plain</option>
-    </frameworkOptions>
-  </test>
-
-  <profiles>
-    <profile>
-      <id>pic</id>
-      <compilerOptions>
-        <option>-Cg</option>
-      </compilerOptions>
-    </profile>
-  </profiles>
+  <modules>
+    <module>floria-core</module>
+    <module>floria-path</module>
+    <module>floria-image</module>
+    <module>floria-dom</module>
+    <module>floria-text</module>
+    <module>floria-canvas</module>
+    <module>floria-svg</module>
+    <module>floria-gpu</module>
+    <module>floria-xcb</module>
+    <module>floria-toolkit</module>
+    <module>floria-ftml</module>
+    <module>florialib</module>
+  </modules>
 </project>

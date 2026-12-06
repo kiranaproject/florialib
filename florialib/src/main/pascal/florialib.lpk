@@ -1,0 +1,566 @@
+<?xml version='1.0' encoding='UTF-8'?>
+<CONFIG>
+  <Package Version="5">
+    <Name Value="florialib" />
+    <CompilerOptions>
+      <Version Value="11" />
+      <SearchPaths>
+        <UnitOutputDirectory Value="../../../target/lazarus" />
+      </SearchPaths>
+    </CompilerOptions>
+    <Files>
+      <Item>
+        <Filename Value="../../../../floria-core/src/main/pascal/floria.errors.pas" />
+        <UnitName Value="Floria.Errors" />
+      </Item>
+      <Item>
+        <Filename Value="../../../../floria-core/src/main/pascal/floria.geometry.pas" />
+        <UnitName Value="Floria.Geometry" />
+      </Item>
+      <Item>
+        <Filename Value="../../../../floria-dom/src/main/pascal/floria.css.ast.pas" />
+        <UnitName Value="Floria.CSS.AST" />
+      </Item>
+      <Item>
+        <Filename Value="../../../../floria-dom/src/main/pascal/floria.css.cascade.pas" />
+        <UnitName Value="Floria.CSS.Cascade" />
+      </Item>
+      <Item>
+        <Filename Value="../../../../floria-dom/src/main/pascal/floria.css.parser.pas" />
+        <UnitName Value="Floria.CSS.Parser" />
+      </Item>
+      <Item>
+        <Filename Value="../../../../floria-dom/src/main/pascal/floria.css.properties.pas" />
+        <UnitName Value="Floria.CSS.Properties" />
+      </Item>
+      <Item>
+        <Filename Value="../../../../floria-dom/src/main/pascal/floria.css.selectors.pas" />
+        <UnitName Value="Floria.CSS.Selectors" />
+      </Item>
+      <Item>
+        <Filename Value="../../../../floria-dom/src/main/pascal/floria.css.tokenizer.pas" />
+        <UnitName Value="Floria.CSS.Tokenizer" />
+      </Item>
+      <Item>
+        <Filename Value="../../../../floria-dom/src/main/pascal/floria.css.types.pas" />
+        <UnitName Value="Floria.CSS.Types" />
+      </Item>
+      <Item>
+        <Filename Value="../../../../floria-dom/src/main/pascal/floria.css.values.pas" />
+        <UnitName Value="Floria.CSS.Values" />
+      </Item>
+      <Item>
+        <Filename Value="../../../../floria-xcb/src/main/pascal/floria.xcb.keysymdefs.pas" />
+        <UnitName Value="Floria.XCB.KeySymDefs" />
+      </Item>
+      <Item>
+        <Filename Value="../../../../floria-xcb/src/main/pascal/floria.xcb.cursor.pas" />
+        <UnitName Value="Floria.XCB.Cursor" />
+      </Item>
+      <Item>
+        <Filename Value="../../../../floria-xcb/src/main/pascal/floria.xcb.composite.pas" />
+        <UnitName Value="Floria.XCB.Composite" />
+      </Item>
+      <Item>
+        <Filename Value="../../../../floria-xcb/src/main/pascal/floria.xcb.damage.pas" />
+        <UnitName Value="Floria.XCB.Damage" />
+      </Item>
+      <Item>
+        <Filename Value="../../../../floria-xcb/src/main/pascal/floria.xcb.ewmh.pas" />
+        <UnitName Value="Floria.XCB.EWMH" />
+      </Item>
+      <Item>
+        <Filename Value="../../../../floria-xcb/src/main/pascal/floria.xcb.icccm.pas" />
+        <UnitName Value="Floria.XCB.ICCCM" />
+      </Item>
+      <Item>
+        <Filename Value="../../../../floria-xcb/src/main/pascal/floria.xcb.keysyms.pas" />
+        <UnitName Value="Floria.XCB.KeySyms" />
+      </Item>
+      <Item>
+        <Filename Value="../../../../floria-xcb/src/main/pascal/floria.xcb.pas" />
+        <UnitName Value="Floria.XCB" />
+      </Item>
+      <Item>
+        <Filename Value="../../../../floria-xcb/src/main/pascal/floria.xcb.randr.pas" />
+        <UnitName Value="Floria.XCB.RandR" />
+      </Item>
+      <Item>
+        <Filename Value="../../../../floria-xcb/src/main/pascal/floria.xcb.render.pas" />
+        <UnitName Value="Floria.XCB.Render" />
+      </Item>
+      <Item>
+        <Filename Value="../../../../floria-xcb/src/main/pascal/floria.xcb.render.pictures.pas" />
+        <UnitName Value="Floria.XCB.Render.Pictures" />
+      </Item>
+      <Item>
+        <Filename Value="../../../../floria-xcb/src/main/pascal/floria.xcb.shape.pas" />
+        <UnitName Value="Floria.XCB.Shape" />
+      </Item>
+      <Item>
+        <Filename Value="../../../../floria-xcb/src/main/pascal/floria.xcb.shm.pas" />
+        <UnitName Value="Floria.XCB.SHM" />
+      </Item>
+      <Item>
+        <Filename Value="../../../../floria-xcb/src/main/pascal/floria.xcb.xfixes.pas" />
+        <UnitName Value="Floria.XCB.XFixes" />
+      </Item>
+      <Item>
+        <Filename Value="../../../../floria-xcb/src/main/pascal/floria.xcb.wm.pas" />
+        <UnitName Value="Floria.XCB.WM" />
+      </Item>
+      <Item>
+        <Filename Value="../../../../floria-dom/src/main/pascal/floria.xml.types.pas" />
+        <UnitName Value="Floria.XML.Types" />
+      </Item>
+      <Item>
+        <Filename Value="../../../../floria-dom/src/main/pascal/floria.xml.tokenizer.pas" />
+        <UnitName Value="Floria.XML.Tokenizer" />
+      </Item>
+      <Item>
+        <Filename Value="../../../../floria-dom/src/main/pascal/floria.xml.dom.pas" />
+        <UnitName Value="Floria.XML.DOM" />
+      </Item>
+      <Item>
+        <Filename Value="../../../../floria-dom/src/main/pascal/floria.xml.parser.pas" />
+        <UnitName Value="Floria.XML.Parser" />
+      </Item>
+      <Item>
+        <Filename Value="../../../../floria-svg/src/main/pascal/floria.svg.types.pas" />
+        <UnitName Value="Floria.SVG.Types" />
+      </Item>
+      <Item>
+        <Filename Value="../../../../floria-svg/src/main/pascal/floria.svg.path.pas" />
+        <UnitName Value="Floria.SVG.Path" />
+      </Item>
+      <Item>
+        <Filename Value="../../../../floria-svg/src/main/pascal/floria.svg.dom.pas" />
+        <UnitName Value="Floria.SVG.DOM" />
+      </Item>
+      <Item>
+        <Filename Value="../../../../floria-svg/src/main/pascal/floria.svg.parser.pas" />
+        <UnitName Value="Floria.SVG.Parser" />
+      </Item>
+      <Item>
+        <Filename Value="../../../../floria-dom/src/main/pascal/floria.html.types.pas" />
+        <UnitName Value="Floria.HTML.Types" />
+      </Item>
+      <Item>
+        <Filename Value="../../../../floria-dom/src/main/pascal/floria.html.tokenizer.pas" />
+        <UnitName Value="Floria.HTML.Tokenizer" />
+      </Item>
+      <Item>
+        <Filename Value="../../../../floria-dom/src/main/pascal/floria.html.dom.pas" />
+        <UnitName Value="Floria.HTML.DOM" />
+      </Item>
+      <Item>
+        <Filename Value="../../../../floria-dom/src/main/pascal/floria.html.parser.pas" />
+        <UnitName Value="Floria.HTML.Parser" />
+      </Item>
+      <Item>
+        <Filename Value="../../../../floria-image/src/main/pascal/floria.image.core.pas" />
+        <UnitName Value="Floria.Image.Core" />
+      </Item>
+      <Item>
+        <Filename Value="../../../../floria-image/src/main/pascal/floria.image.bmp.pas" />
+        <UnitName Value="Floria.Image.BMP" />
+      </Item>
+      <Item>
+        <Filename Value="../../../../floria-image/src/main/pascal/floria.image.png.pas" />
+        <UnitName Value="Floria.Image.PNG" />
+      </Item>
+      <Item>
+        <Filename Value="../../../../floria-image/src/main/pascal/floria.image.gif.pas" />
+        <UnitName Value="Floria.Image.GIF" />
+      </Item>
+      <Item>
+        <Filename Value="../../../../floria-image/src/main/pascal/floria.image.jpeg.pas" />
+        <UnitName Value="Floria.Image.JPEG" />
+      </Item>
+      <Item>
+        <Filename Value="../../../../floria-image/src/main/pascal/floria.image.webp.dec.pas" />
+        <UnitName Value="Floria.Image.WebP.Dec" />
+      </Item>
+      <Item>
+        <Filename Value="../../../../floria-image/src/main/pascal/floria.image.webp.enc.pas" />
+        <UnitName Value="Floria.Image.WebP.Enc" />
+      </Item>
+      <Item>
+        <Filename Value="../../../../floria-image/src/main/pascal/floria.image.webp.pas" />
+        <UnitName Value="Floria.Image.WebP" />
+      </Item>
+      <Item>
+        <Filename Value="../../../../floria-image/src/main/pascal/floria.image.blur.pas" />
+        <UnitName Value="Floria.Image.Blur" />
+      </Item>
+      <Item>
+        <Filename Value="../../../../floria-text/src/main/pascal/floria.font.freetype.pas" />
+        <UnitName Value="Floria.Font.FreeType" />
+      </Item>
+      <Item>
+        <Filename Value="../../../../floria-text/src/main/pascal/floria.font.pas" />
+        <UnitName Value="Floria.Font" />
+      </Item>
+      <Item>
+        <Filename Value="../../../../floria-canvas/src/main/pascal/floria.canvas.pas" />
+        <UnitName Value="Floria.Canvas" />
+      </Item>
+      <Item>
+        <Filename Value="../../../../floria-canvas/src/main/pascal/floria.canvas.cpu.pas" />
+        <UnitName Value="Floria.Canvas.CPU" />
+      </Item>
+      <Item>
+        <Filename Value="../../../../floria-canvas/src/main/pascal/floria.canvas.paragraph.pas" />
+        <UnitName Value="Floria.Canvas.Paragraph" />
+      </Item>
+      <Item>
+        <Filename Value="../../../../floria-canvas/src/main/pascal/floria.raster.types.pas" />
+        <UnitName Value="Floria.Raster.Types" />
+      </Item>
+      <Item>
+        <Filename Value="../../../../floria-canvas/src/main/pascal/floria.raster.cells.pas" />
+        <UnitName Value="Floria.Raster.Cells" />
+      </Item>
+      <Item>
+        <Filename Value="../../../../floria-canvas/src/main/pascal/floria.raster.scanline.pas" />
+        <UnitName Value="Floria.Raster.Scanline" />
+      </Item>
+      <Item>
+        <Filename Value="../../../../floria-canvas/src/main/pascal/floria.raster.path.pas" />
+        <UnitName Value="Floria.Raster.Path" />
+      </Item>
+      <Item>
+        <Filename Value="../../../../floria-canvas/src/main/pascal/floria.raster.stroke.pas" />
+        <UnitName Value="Floria.Raster.Stroke" />
+      </Item>
+      <Item>
+        <Filename Value="../../../../floria-canvas/src/main/pascal/floria.raster.gradient.pas" />
+        <UnitName Value="Floria.Raster.Gradient" />
+      </Item>
+      <Item>
+        <Filename Value="../../../../floria-canvas/src/main/pascal/floria.raster.span.pas" />
+        <UnitName Value="Floria.Raster.Span" />
+      </Item>
+      <Item>
+        <Filename Value="../../../../floria-canvas/src/main/pascal/floria.raster.filter.pas" />
+        <UnitName Value="Floria.Raster.Filter" />
+      </Item>
+      <Item>
+        <Filename Value="../../../../floria-gpu/src/main/pascal/floria.canvas.gl.pas" />
+        <UnitName Value="Floria.Canvas.GL" />
+      </Item>
+      <Item>
+        <Filename Value="../../../../floria-svg/src/main/pascal/floria.svg.rasterizer.pas" />
+        <UnitName Value="Floria.SVG.Rasterizer" />
+      </Item>
+      <Item>
+        <Filename Value="../../../../floria-core/src/main/pascal/floria.unicode.bidi.pas" />
+        <UnitName Value="Floria.Unicode.BiDi" />
+      </Item>
+      <Item>
+        <Filename Value="../../../../floria-text/src/main/pascal/floria.text.harfbuzz.pas" />
+        <UnitName Value="Floria.Text.HarfBuzz" />
+      </Item>
+      <Item>
+        <Filename Value="../../../../floria-gpu/src/main/pascal/floria.egl.pas" />
+        <UnitName Value="Floria.EGL" />
+      </Item>
+      <Item>
+        <Filename Value="../../../../floria-xcb/src/main/pascal/floria.xcb.wm.compositor.pas" />
+        <UnitName Value="Floria.XCB.WM.Compositor" />
+      </Item>
+      <Item>
+        <Filename Value="../../../../floria-core/src/main/pascal/floria.blend.pas" />
+        <UnitName Value="Floria.Blend" />
+      </Item>
+      <Item>
+        <Filename Value="../../../../floria-canvas/src/main/pascal/floria.raster.blend.pas" />
+        <UnitName Value="Floria.Raster.Blend" />
+      </Item>
+      <Item>
+        <Filename Value="../../../../floria-core/src/main/pascal/floria.colorspace.pas" />
+        <UnitName Value="Floria.ColorSpace" />
+      </Item>
+      <Item>
+        <Filename Value="../../../../floria-core/src/main/pascal/floria.hash.crc.pas" />
+        <UnitName Value="Floria.Hash.CRC" />
+      </Item>
+      <Item>
+        <Filename Value="../../../../floria-core/src/main/pascal/floria.hash.adler.pas" />
+        <UnitName Value="Floria.Hash.Adler" />
+      </Item>
+      <Item>
+        <Filename Value="../../../../floria-core/src/main/pascal/floria.hash.fnv.pas" />
+        <UnitName Value="Floria.Hash.FNV" />
+      </Item>
+      <Item>
+        <Filename Value="../../../../floria-core/src/main/pascal/floria.hash.murmur.pas" />
+        <UnitName Value="Floria.Hash.Murmur" />
+      </Item>
+      <Item>
+        <Filename Value="../../../../floria-core/src/main/pascal/floria.compression.bitstream.pas" />
+        <UnitName Value="Floria.Compression.BitStream" />
+      </Item>
+      <Item>
+        <Filename Value="../../../../floria-core/src/main/pascal/floria.compression.huffman.pas" />
+        <UnitName Value="Floria.Compression.Huffman" />
+      </Item>
+      <Item>
+        <Filename Value="../../../../floria-core/src/main/pascal/floria.compression.deflate.pas" />
+        <UnitName Value="Floria.Compression.Deflate" />
+      </Item>
+      <Item>
+        <Filename Value="../../../../floria-core/src/main/pascal/floria.compression.zlib.pas" />
+        <UnitName Value="Floria.Compression.Zlib" />
+      </Item>
+      <Item>
+        <Filename Value="../../../../floria-core/src/main/pascal/floria.compression.gzip.pas" />
+        <UnitName Value="Floria.Compression.Gzip" />
+      </Item>
+      <Item>
+        <Filename Value="../../../../floria-path/src/main/pascal/floria.path.engine.pas" />
+        <UnitName Value="Floria.Path.Engine" />
+      </Item>
+      <Item>
+        <Filename Value="../../../../floria-path/src/main/pascal/floria.path.engine.boolean.pas" />
+        <UnitName Value="Floria.Path.Engine.Boolean" />
+      </Item>
+      <Item>
+        <Filename Value="../../../../floria-path/src/main/pascal/floria.path.engine.offset.pas" />
+        <UnitName Value="Floria.Path.Engine.Offset" />
+      </Item>
+      <Item>
+        <Filename Value="../../../../floria-path/src/main/pascal/floria.path.engine.native.pas" />
+        <UnitName Value="Floria.Path.Engine.Native" />
+      </Item>
+      <Item>
+        <Filename Value="../../../../floria-path/src/main/pascal/floria.path.ops.pas" />
+        <UnitName Value="Floria.Path.Ops" />
+      </Item>
+      <Item>
+        <Filename Value="../../../../floria-text/src/main/pascal/floria.text.paragraph.pas" />
+        <UnitName Value="Floria.Text.Paragraph" />
+      </Item>
+      <Item>
+        <Filename Value="../../../../floria-text/src/main/pascal/floria.text.emoji.pas" />
+        <UnitName Value="Floria.Text.Emoji" />
+      </Item>
+      <Item>
+        <Filename Value="../../../../floria-canvas/src/main/pascal/floria.displaylist.pas" />
+        <UnitName Value="Floria.DisplayList" />
+      </Item>
+      <Item>
+        <Filename Value="../../../../floria-canvas/src/main/pascal/floria.displaylist.clip.pas" />
+        <UnitName Value="Floria.DisplayList.Clip" />
+      </Item>
+      <Item>
+        <Filename Value="../../../../floria-canvas/src/main/pascal/floria.displaylist.spatial.pas" />
+        <UnitName Value="Floria.DisplayList.Spatial" />
+      </Item>
+      <Item>
+        <Filename Value="../../../../floria-canvas/src/main/pascal/floria.displaylist.cache.pas" />
+        <UnitName Value="Floria.DisplayList.Cache" />
+      </Item>
+      <Item>
+        <Filename Value="../../../../floria-gpu/src/main/pascal/floria.gl.pas" />
+        <UnitName Value="Floria.GL" />
+      </Item>
+      <Item>
+        <Filename Value="../../../../floria-gpu/src/main/pascal/floria.gpu.atlas.pas" />
+        <UnitName Value="Floria.GPU.Atlas" />
+      </Item>
+      <Item>
+        <Filename Value="../../../../floria-gpu/src/main/pascal/floria.gpu.batch.pas" />
+        <UnitName Value="Floria.GPU.Batch" />
+      </Item>
+      <Item>
+        <Filename Value="../../../../floria-gpu/src/main/pascal/floria.gpu.shaders.pas" />
+        <UnitName Value="Floria.GPU.Shaders" />
+      </Item>
+      <Item>
+        <Filename Value="../../../../floria-gpu/src/main/pascal/floria.gpu.renderer.pas" />
+        <UnitName Value="Floria.GPU.Renderer" />
+      </Item>
+      <Item>
+        <Filename Value="../../../../floria-gpu/src/main/pascal/floria.gpu.tessellator.pas" />
+        <UnitName Value="Floria.GPU.Tessellator" />
+      </Item>
+      <Item>
+        <Filename Value="../../../../floria-gpu/src/main/pascal/floria.gpu.context.pas" />
+        <UnitName Value="Floria.GPU.Context" />
+      </Item>
+      <Item>
+        <Filename Value="../../../../floria-toolkit/src/main/pascal/floria.toolkit.pas" />
+        <UnitName Value="Floria.Toolkit" />
+      </Item>
+      <Item>
+        <Filename Value="../../../../floria-toolkit/src/main/pascal/floria.toolkit.animation.pas" />
+        <UnitName Value="Floria.Toolkit.Animation" />
+      </Item>
+      <Item>
+        <Filename Value="../../../../floria-toolkit/src/main/pascal/floria.toolkit.app.pas" />
+        <UnitName Value="Floria.Toolkit.App" />
+      </Item>
+      <Item>
+        <Filename Value="../../../../floria-toolkit/src/main/pascal/floria.toolkit.backend.egl.pas" />
+        <UnitName Value="Floria.Toolkit.Backend.EGL" />
+      </Item>
+      <Item>
+        <Filename Value="../../../../floria-toolkit/src/main/pascal/floria.toolkit.backend.x11.pas" />
+        <UnitName Value="Floria.Toolkit.Backend.X11" />
+      </Item>
+      <Item>
+        <Filename Value="../../../../floria-toolkit/src/main/pascal/floria.toolkit.backend.xcb.pas" />
+        <UnitName Value="Floria.Toolkit.Backend.XCB" />
+      </Item>
+      <Item>
+        <Filename Value="../../../../floria-toolkit/src/main/pascal/floria.toolkit.css.pas" />
+        <UnitName Value="Floria.Toolkit.CSS" />
+      </Item>
+      <Item>
+        <Filename Value="../../../../floria-toolkit/src/main/pascal/floria.toolkit.camera.pas" />
+        <UnitName Value="Floria.Toolkit.Camera" />
+      </Item>
+      <Item>
+        <Filename Value="../../../../floria-toolkit/src/main/pascal/floria.toolkit.canvas.pas" />
+        <UnitName Value="Floria.Toolkit.Canvas" />
+      </Item>
+      <Item>
+        <Filename Value="../../../../floria-toolkit/src/main/pascal/floria.toolkit.dialogs.pas" />
+        <UnitName Value="Floria.Toolkit.Dialogs" />
+      </Item>
+      <Item>
+        <Filename Value="../../../../floria-toolkit/src/main/pascal/floria.toolkit.font.pas" />
+        <UnitName Value="Floria.Toolkit.Font" />
+      </Item>
+      <Item>
+        <Filename Value="../../../../floria-toolkit/src/main/pascal/floria.toolkit.gpu.pas" />
+        <UnitName Value="Floria.Toolkit.GPU" />
+      </Item>
+      <Item>
+        <Filename Value="../../../../floria-toolkit/src/main/pascal/floria.toolkit.icons.pas" />
+        <UnitName Value="Floria.Toolkit.Icons" />
+      </Item>
+      <Item>
+        <Filename Value="../../../../floria-toolkit/src/main/pascal/floria.toolkit.theme.pas" />
+        <UnitName Value="Floria.Toolkit.Theme" />
+      </Item>
+      <Item>
+        <Filename Value="../../../../floria-toolkit/src/main/pascal/floria.toolkit.types.pas" />
+        <UnitName Value="Floria.Toolkit.Types" />
+      </Item>
+      <Item>
+        <Filename Value="../../../../floria-toolkit/src/main/pascal/floria.toolkit.widget.pas" />
+        <UnitName Value="Floria.Toolkit.Widget" />
+      </Item>
+      <Item>
+        <Filename Value="../../../../floria-toolkit/src/main/pascal/floria.toolkit.widget.buttons.pas" />
+        <UnitName Value="Floria.Toolkit.Widget.Buttons" />
+      </Item>
+      <Item>
+        <Filename Value="../../../../floria-toolkit/src/main/pascal/floria.toolkit.widget.containers.pas" />
+        <UnitName Value="Floria.Toolkit.Widget.Containers" />
+      </Item>
+      <Item>
+        <Filename Value="../../../../floria-toolkit/src/main/pascal/floria.toolkit.widget.drawingareas.pas" />
+        <UnitName Value="Floria.Toolkit.Widget.DrawingAreas" />
+      </Item>
+      <Item>
+        <Filename Value="../../../../floria-toolkit/src/main/pascal/floria.toolkit.widget.iconviews.pas" />
+        <UnitName Value="Floria.Toolkit.Widget.IconViews" />
+      </Item>
+      <Item>
+        <Filename Value="../../../../floria-toolkit/src/main/pascal/floria.toolkit.widget.images.pas" />
+        <UnitName Value="Floria.Toolkit.Widget.Images" />
+      </Item>
+      <Item>
+        <Filename Value="../../../../floria-toolkit/src/main/pascal/floria.toolkit.widget.layouts.pas" />
+        <UnitName Value="Floria.Toolkit.Widget.Layouts" />
+      </Item>
+      <Item>
+        <Filename Value="../../../../floria-toolkit/src/main/pascal/floria.toolkit.widget.menus.pas" />
+        <UnitName Value="Floria.Toolkit.Widget.Menus" />
+      </Item>
+      <Item>
+        <Filename Value="../../../../floria-toolkit/src/main/pascal/floria.toolkit.widget.meters.pas" />
+        <UnitName Value="Floria.Toolkit.Widget.Meters" />
+      </Item>
+      <Item>
+        <Filename Value="../../../../floria-toolkit/src/main/pascal/floria.toolkit.widget.pathbars.pas" />
+        <UnitName Value="Floria.Toolkit.Widget.PathBars" />
+      </Item>
+      <Item>
+        <Filename Value="../../../../floria-toolkit/src/main/pascal/floria.toolkit.widget.rulers.pas" />
+        <UnitName Value="Floria.Toolkit.Widget.Rulers" />
+      </Item>
+      <Item>
+        <Filename Value="../../../../floria-toolkit/src/main/pascal/floria.toolkit.widget.scrollbars.pas" />
+        <UnitName Value="Floria.Toolkit.Widget.ScrollBars" />
+      </Item>
+      <Item>
+        <Filename Value="../../../../floria-toolkit/src/main/pascal/floria.toolkit.widget.scrubbers.pas" />
+        <UnitName Value="Floria.Toolkit.Widget.Scrubbers" />
+      </Item>
+      <Item>
+        <Filename Value="../../../../floria-toolkit/src/main/pascal/floria.toolkit.widget.selectors.pas" />
+        <UnitName Value="Floria.Toolkit.Widget.Selectors" />
+      </Item>
+      <Item>
+        <Filename Value="../../../../floria-toolkit/src/main/pascal/floria.toolkit.widget.splitters.pas" />
+        <UnitName Value="Floria.Toolkit.Widget.Splitters" />
+      </Item>
+      <Item>
+        <Filename Value="../../../../floria-toolkit/src/main/pascal/floria.toolkit.widget.switches.pas" />
+        <UnitName Value="Floria.Toolkit.Widget.Switches" />
+      </Item>
+      <Item>
+        <Filename Value="../../../../floria-toolkit/src/main/pascal/floria.toolkit.widget.tables.pas" />
+        <UnitName Value="Floria.Toolkit.Widget.Tables" />
+      </Item>
+      <Item>
+        <Filename Value="../../../../floria-toolkit/src/main/pascal/floria.toolkit.widget.tabs.pas" />
+        <UnitName Value="Floria.Toolkit.Widget.Tabs" />
+      </Item>
+      <Item>
+        <Filename Value="../../../../floria-toolkit/src/main/pascal/floria.toolkit.widget.textareas.pas" />
+        <UnitName Value="Floria.Toolkit.Widget.TextAreas" />
+      </Item>
+      <Item>
+        <Filename Value="../../../../floria-toolkit/src/main/pascal/floria.toolkit.widget.textinputs.pas" />
+        <UnitName Value="Floria.Toolkit.Widget.TextInputs" />
+      </Item>
+      <Item>
+        <Filename Value="../../../../floria-toolkit/src/main/pascal/floria.toolkit.widget.texts.pas" />
+        <UnitName Value="Floria.Toolkit.Widget.Texts" />
+      </Item>
+      <Item>
+        <Filename Value="../../../../floria-toolkit/src/main/pascal/floria.toolkit.widget.treeviews.pas" />
+        <UnitName Value="Floria.Toolkit.Widget.TreeViews" />
+      </Item>
+      <Item>
+        <Filename Value="../../../../floria-toolkit/src/main/pascal/floria.toolkit.widget.urlbars.pas" />
+        <UnitName Value="Floria.Toolkit.Widget.UrlBars" />
+      </Item>
+      <Item>
+        <Filename Value="../../../../floria-toolkit/src/main/pascal/floria.toolkit.window.pas" />
+        <UnitName Value="Floria.Toolkit.Window" />
+      </Item>
+      <Item>
+        <Filename Value="../../../../floria-toolkit/src/main/pascal/floria.toolkit.xdnd.pas" />
+        <UnitName Value="Floria.Toolkit.Xdnd" />
+      </Item>
+    </Files>
+    <RequiredPkgs>
+      <Item>
+        <PackageName Value="FCL" />
+      </Item>
+    </RequiredPkgs>
+    <UsageOptions>
+      <UnitPath Value="$(PkgOutDir)" />
+    </UsageOptions>
+    <PublishOptions>
+      <Version Value="2" />
+      <UseFileFilters Value="True" />
+    </PublishOptions>
+  </Package>
+</CONFIG>

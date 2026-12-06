@@ -6,7 +6,7 @@ Developed by **Dio Affriza** &bull; Licensed under the **Mozilla Public License 
 
 [![FPC](https://img.shields.io/badge/Language-Free%20Pascal%203.2%2B-blue.svg)](https://www.freepascal.org/)
 [![License: MPL 2.0](https://img.shields.io/badge/License-MPL%202.0-brightgreen.svg)](https://opensource.org/licenses/MPL-2.0)
-[![Tests](https://img.shields.io/badge/Tests-full%20suite-success.svg)](src/test/pascal/)
+[![Tests](https://img.shields.io/badge/Tests-full%20suite-success.svg)](docs/architecture.md)
 
 ---
 
@@ -213,7 +213,7 @@ The `pic` profile adds `-Cg` (Position-Independent Code). Use it for both testin
 
 ### Lazarus Package
 
-Open [`src/main/pascal/florialib.lpk`](src/main/pascal/florialib.lpk) in Lazarus to compile and use `florialib` as a runtime package within Lazarus projects. Lazarus unit output is written to `target/lazarus/`.
+Open [`florialib/src/main/pascal/florialib.lpk`](florialib/src/main/pascal/florialib.lpk) in Lazarus to compile and use `florialib` as a runtime package within Lazarus projects. Lazarus unit output is written to `target/lazarus/`.
 
 ---
 

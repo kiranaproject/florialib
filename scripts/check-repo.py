@@ -19,9 +19,19 @@ import xml.etree.ElementTree as ET
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-MAIN = ROOT / "src" / "main" / "pascal"
+MAIN = ROOT / "florialib" / "src" / "main" / "pascal"
 LPK = MAIN / "florialib.lpk"
 UMBRELLA = MAIN / "florialib.pas"
+
+
+def module_dirs() -> list[Path]:
+    project_xml = ROOT / "project.xml"
+    tree = ET.parse(project_xml)
+    mods = [n.text.strip() for n in tree.findall("./modules/module") if n.text and n.text.strip()]
+    if not mods:
+        return [ROOT]
+    return [ROOT / m for m in mods]
+
 
 errors: list[str] = []
 
@@ -32,13 +42,21 @@ def fail(message: str) -> None:
 
 def source_units() -> dict[str, Path]:
     units: dict[str, Path] = {}
-    for path in sorted(MAIN.rglob("*.pas")):
-        text = path.read_text(encoding="utf-8", errors="replace")
-        match = re.search(r"(?im)^\s*unit\s+([A-Za-z0-9_.]+)\s*;", text)
-        if match:
-            units[match.group(1)] = path
-        else:
-            fail(f"cannot determine unit name: {path.relative_to(ROOT)}")
+    for mod in module_dirs():
+        # floria-ftml is an optional module depending on floriajs and is excluded
+        # from the core florialib meta-package.
+        if mod.name == "floria-ftml":
+            continue
+        src_main = mod / "src" / "main" / "pascal"
+        if not src_main.exists():
+            continue
+        for path in sorted(src_main.rglob("*.pas")):
+            text = path.read_text(encoding="utf-8", errors="replace")
+            match = re.search(r"(?im)^\s*unit\s+([A-Za-z0-9_.]+)\s*;", text)
+            if match:
+                units[match.group(1)] = path
+            else:
+                fail(f"cannot determine unit name: {path.relative_to(ROOT)}")
     return units
 
 
@@ -142,8 +160,14 @@ def check_dependency_docs() -> None:
         fail("project.xml still declares fpgui-framework dependency")
 
     agg_re = re.compile(r"\bagg_[a-z0-9_]+\b", re.IGNORECASE)
-    for rel_dir in ("src/main/pascal", "src/test/pascal", "tools"):
-        for path in sorted((ROOT / rel_dir).rglob("*.pas")):
+    scan_dirs: list[Path] = [ROOT / "tools"]
+    for mod in module_dirs():
+        scan_dirs.append(mod / "src" / "main" / "pascal")
+        scan_dirs.append(mod / "src" / "test" / "pascal")
+    for scan_dir in scan_dirs:
+        if not scan_dir.exists():
+            continue
+        for path in sorted(scan_dir.rglob("*.pas")):
             text = path.read_text(encoding="utf-8", errors="replace")
             if agg_re.search(text):
                 fail(f"{path.relative_to(ROOT)}: still references agg_* unit")

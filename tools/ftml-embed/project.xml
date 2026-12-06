@@ -1,0 +1,65 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project>
+  <name>ftml-embed</name>
+  <version>0.0.1-SNAPSHOT</version>
+  <author>Dio Affriza</author>
+  <license>MPL 2.0</license>
+
+  <build>
+    <mainSource>ftml_embed.pas</mainSource>
+    <executableName>ftml_embed</executableName>
+    <projectType>application</projectType>
+    <outputDirectory>../../bin</outputDirectory>
+  </build>
+
+  <dependencies>
+    <dependency>
+      <name>floria-core</name>
+      <version>0.0.1-SNAPSHOT</version>
+    </dependency>
+    <dependency>
+      <name>floria-path</name>
+      <version>0.0.1-SNAPSHOT</version>
+    </dependency>
+    <dependency>
+      <name>floria-image</name>
+      <version>0.0.1-SNAPSHOT</version>
+    </dependency>
+    <dependency>
+      <name>floria-dom</name>
+      <version>0.0.1-SNAPSHOT</version>
+    </dependency>
+    <dependency>
+      <name>floria-text</name>
+      <version>0.0.1-SNAPSHOT</version>
+    </dependency>
+    <dependency>
+      <name>floria-canvas</name>
+      <version>0.0.1-SNAPSHOT</version>
+    </dependency>
+    <dependency>
+      <name>floria-svg</name>
+      <version>0.0.1-SNAPSHOT</version>
+    </dependency>
+    <dependency>
+      <name>floria-gpu</name>
+      <version>0.0.1-SNAPSHOT</version>
+    </dependency>
+    <dependency>
+      <name>floria-xcb</name>
+      <version>0.0.1-SNAPSHOT</version>
+    </dependency>
+    <dependency>
+      <name>floria-toolkit</name>
+      <version>0.0.1-SNAPSHOT</version>
+    </dependency>
+    <dependency>
+      <name>floriajs</name>
+      <version>0.0.1-SNAPSHOT</version>
+    </dependency>
+    <dependency>
+      <name>floria-ftml</name>
+      <version>0.0.1-SNAPSHOT</version>
+    </dependency>
+  </dependencies>
+</project>

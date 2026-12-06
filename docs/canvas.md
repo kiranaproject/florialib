@@ -116,7 +116,7 @@ end;
 
 ## 4. Extended 29 W3C & Skia Blend Modes
 
-`Floria.Canvas.Blend` implements the full complement of 29 standard 2D blend modes:
+`Floria.Blend` defines `TFloriaBlendMode` and `Floria.Raster.Blend` implements the software compositing kernels for 29 standard 2D blend modes:
 - **Porter-Duff & Arithmetic (14)**: `fbmClear`, `fbmSrc`, `fbmDst`, `fbmSrcOver`, `fbmDstOver`, `fbmSrcIn`, `fbmDstIn`, `fbmSrcOut`, `fbmDstOut`, `fbmSrcATop`, `fbmDstATop`, `fbmXor`, `fbmPlus`, `fbmModulate`.
 - **Separable Color (11)**: `fbmMultiply`, `fbmScreen`, `fbmOverlay`, `fbmDarken`, `fbmLighten`, `fbmColorDodge`, `fbmColorBurn`, `fbmHardLight`, `fbmSoftLight`, `fbmDifference`, `fbmExclusion`.
 - **Non-Separable HSL (4)**: `fbmHue`, `fbmSaturation`, `fbmColor`, `fbmLuminosity`.
@@ -143,7 +143,7 @@ Canvas.SetBlendMode(fbmSrcOver); // Reset to default
 
 ## 6. Composable Filter Graph
 
-`Floria.Canvas.Filter` allows non-destructive image filter pipelining:
+`Floria.Raster.Filter` allows non-destructive image filter pipelining:
 - **`TBlurFilter`**: Gaussian blur (3-pass Central Limit Theorem $O(1)$), fast box blur, or Dual Kawase blur.
 - **`TColorMatrixFilter`**: $4 \times 5$ color transformation matrix with presets (`fcmGrayscale`, `fcmInvert`, `fcmSepia`, `fcmSaturation`).
 - **`TDropShadowFilter`**: Configurable offset $(DX, DY)$, blur sigma, and shadow color.

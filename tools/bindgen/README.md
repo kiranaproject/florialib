@@ -1,6 +1,6 @@
 # Generated XCB Bindings
 
-The `Floria.XCB.*` units and `Floria.X11.KeySym` are generated from C headers
+The `Floria.XCB.*` units are generated from C headers
 with **blaise-bindgen**. Their headers contain a `DO NOT EDIT` marker.
 
 This directory records the mapping and regeneration commands so the generated
@@ -22,8 +22,8 @@ generator version; record it here before the next regeneration.
 | `Floria.XCB.Shape` | `xcb-shape` | |
 | `Floria.XCB.XFixes` | `xcb-xfixes` | |
 | `Floria.XCB.Cursor` | `xcb-cursor` | |
-| `Floria.XCB.Keysyms` | `xcb-keysyms` | |
-| `Floria.X11.KeySym` | X11 `keysymdef.h` | Constant catalog |
+| `Floria.XCB.KeySyms` | `xcb-keysyms` | |
+| `Floria.XCB.KeySymDefs` | X11 `keysymdef.h` | Constant catalog |
 | `Floria.XCB.Composite` | `xcb-composite` | Currently hand-written |
 | `Floria.XCB.Damage` | `xcb-damage` | Currently hand-written |
 

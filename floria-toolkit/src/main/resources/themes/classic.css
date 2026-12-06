@@ -1,0 +1,250 @@
+/* Floria Toolkit - Classic Slate Theme */
+
+window {
+    background-color: #ebedf0;
+    color: #262e38;
+}
+
+button {
+    background-color: #d8dce3;
+    border-color: #b0b6c2;
+    border-width: 1px;
+    border-radius: 4px;
+    color: #262e38;
+    box-shadow: 1;
+    transition: all 180ms ease;
+}
+
+button:hover {
+    background-color: #e2e6ee;
+    border-color: #38a082;
+    color: #1a6b56;
+}
+
+button:active {
+    background-color: #c8cedc;
+    border-color: #287860;
+    color: #1a2028;
+}
+
+textinput, textarea, pathbar, urlbar {
+    background-color: #ffffff;
+    color: #262e38;
+    border-color: #b0b6c2;
+    border-width: 1px;
+    border-radius: 4px;
+}
+
+urlbar, urlbar.dark {
+    border-radius: 9999px;
+}
+
+textinput:focus, textarea:focus, pathbar:focus, urlbar:focus {
+    border-color: #38a082;
+}
+
+switch {
+    background-color: #d0d8e6;
+    border-color: #b0b6c2;
+    border-radius: 12px;
+    transition: all 200ms ease;
+}
+
+switch:checked {
+    background-color: #2eb38a;
+    border-color: #248c6c;
+}
+
+label {
+    color: #262e38;
+}
+
+scrollbar {
+    background-color: #ebedf0;
+    color: #b0b6c2;
+    border-radius: 3px;
+    transition: all 180ms ease;
+}
+
+scrollbar:hover {
+    color: #38a082;
+}
+
+scrollbar:active {
+    color: #287860;
+}
+
+menu, tooltip {
+    background-color: #ffffff;
+    border-color: #b0b6c2;
+    color: #262e38;
+    border-radius: 4px;
+}
+
+menu:hover {
+    background-color: #38a082;
+    color: #ffffff;
+}
+
+menu:disabled {
+    color: #8a929e;
+}
+
+panel {
+    background-color: #ffffff;
+    border-color: #b0b6c2;
+    border-width: 1px;
+    border-radius: 4px;
+}
+
+/* Classic Dark Mode */
+window.dark {
+    background-color: #1f1f21;
+    color: #e6eaf2;
+}
+
+button.dark {
+    background-color: #2b303a;
+    border-color: #3e4654;
+    color: #e6eaf2;
+}
+
+button.dark:hover {
+    background-color: #353b48;
+    border-color: #2eb38a;
+    color: #2eb38a;
+}
+
+button.dark:active {
+    background-color: #20242c;
+    border-color: #248c6c;
+    color: #e6eaf2;
+}
+
+textinput.dark, textarea.dark, pathbar.dark, urlbar.dark {
+    background-color: #16181d;
+    color: #e6eaf2;
+    border-color: #3e4654;
+}
+
+textinput.dark:focus, textarea.dark:focus, pathbar.dark:focus, urlbar.dark:focus {
+    border-color: #38a082;
+}
+
+switch.dark {
+    background-color: #2b303a;
+    border-color: #3e4654;
+}
+
+switch.dark:checked {
+    background-color: #2eb38a;
+    border-color: #248c6c;
+}
+
+label.dark {
+    color: #e6eaf2;
+}
+
+scrollbar.dark {
+    background-color: #1f1f21;
+    color: #3e4654;
+}
+
+scrollbar.dark:hover {
+    color: #38a082;
+}
+
+scrollbar.dark:active {
+    color: #248c6c;
+}
+
+menu.dark {
+    background-color: #1a1c20;
+    border-color: #3e4654;
+    color: #e6eaf2;
+}
+
+menu.dark:hover {
+    background-color: #2eb38a;
+    color: #ffffff;
+}
+
+menu.dark:disabled {
+    color: #7b8494;
+}
+
+panel.dark {
+    background-color: #16181d;
+    border-color: #3e4654;
+}
+
+checkbox, radio {
+    background-color: #ffffff;
+    border-color: #b0b6c2;
+    border-width: 1px;
+    color: #262e38;
+}
+
+checkbox:checked, radio:checked {
+    background-color: #2eb38a;
+    border-color: #248c6c;
+}
+
+checkbox.dark, radio.dark {
+    background-color: #16181d;
+    border-color: #3e4654;
+    color: #e6eaf2;
+}
+
+checkbox.dark:checked, radio.dark:checked {
+    background-color: #2eb38a;
+    border-color: #248c6c;
+}
+
+combobox {
+    background-color: #ffffff;
+    border-color: #b0b6c2;
+    border-width: 1px;
+    border-radius: 4px;
+    color: #262e38;
+}
+
+combobox:focus {
+    border-color: #38a082;
+}
+
+combobox.dark {
+    background-color: #16181d;
+    border-color: #3e4654;
+    color: #e6eaf2;
+}
+
+combobox.dark:focus {
+    border-color: #38a082;
+}
+
+slider {
+    background-color: #d0d8e6;
+    color: #2eb38a;
+}
+
+slider.dark {
+    background-color: #3e4654;
+    color: #2eb38a;
+}
+
+progressbar {
+    background-color: #d8dce3;
+    border-color: #b0b6c2;
+    border-width: 1px;
+    border-radius: 4px;
+    color: #2eb38a;
+}
+
+progressbar.dark {
+    background-color: #16181d;
+    border-color: #3e4654;
+    color: #2eb38a;
+}
+
+

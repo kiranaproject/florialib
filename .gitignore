@@ -4,10 +4,11 @@
 *.rsj
 
 # Common FPC/Lazarus IDE output and backup directories
-/target/
-/src/main/pascal/lib/
-/src/main/pascal/backup/
-/scratch/
+target/
+bin/
+lib/
+backup/
+scratch/
 packagefiles.xml
 
 # Lazarus/IDE caches, backups, and local build products

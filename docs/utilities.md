@@ -9,12 +9,11 @@ Zlib, Gzip, and SVGZ paths. They are usable independently of the graphics stack.
 
 | Unit | Purpose |
 |---|---|
-| [`Floria.Compression.BitStream`](../src/main/pascal/floria.compression.bitstream.pas) | LSB/MSB bit readers and writers, byte alignment, bit reversal |
-| [`Floria.Compression.Huffman`](../src/main/pascal/floria.compression.huffman.pas) | Canonical Huffman tree construction and decoding |
-| [`Floria.Compression.Deflate`](../src/main/pascal/floria.compression.deflate.pas) | Raw Deflate inflate/deflate, streaming variants |
-| [`Floria.Compression.Zlib`](../src/main/pascal/floria.compression.zlib.pas) | RFC 1950 Zlib wrapper with Adler-32 verification |
-| [`Floria.Compression.Gzip`](../src/main/pascal/floria.compression.gzip.pas) | RFC 1952 Gzip wrapper and gzip detection |
-| [`Floria.Compression.CRC`](../src/main/pascal/floria.compression.crc.pas) | Compatibility forwarder; new code should use `Floria.Hash.CRC` and `Floria.Hash.Adler` |
+| [`Floria.Compression.BitStream`](../floria-core/src/main/pascal/floria.compression.bitstream.pas) | LSB/MSB bit readers and writers, byte alignment, bit reversal |
+| [`Floria.Compression.Huffman`](../floria-core/src/main/pascal/floria.compression.huffman.pas) | Canonical Huffman tree construction and decoding |
+| [`Floria.Compression.Deflate`](../floria-core/src/main/pascal/floria.compression.deflate.pas) | Raw Deflate inflate/deflate, streaming variants |
+| [`Floria.Compression.Zlib`](../floria-core/src/main/pascal/floria.compression.zlib.pas) | RFC 1950 Zlib wrapper with Adler-32 verification |
+| [`Floria.Compression.Gzip`](../floria-core/src/main/pascal/floria.compression.gzip.pas) | RFC 1952 Gzip wrapper and gzip detection |
 
 ### Deflate
 
@@ -72,10 +71,10 @@ record types. `Init` the reader/writer, call `ReadBits`/`WriteBits`, and use
 
 | Unit | Algorithms |
 |---|---|
-| [`Floria.Hash.CRC`](../src/main/pascal/floria.hash.crc.pas) | CRC-16, CRC-32, CRC-64, incremental `Update*` variants, stream helpers |
-| [`Floria.Hash.Adler`](../src/main/pascal/floria.hash.adler.pas) | Adler-32 and streaming/incremental variants |
-| [`Floria.Hash.FNV`](../src/main/pascal/floria.hash.fnv.pas) | FNV-1a 32-bit and 64-bit, string/stream helpers |
-| [`Floria.Hash.Murmur`](../src/main/pascal/floria.hash.murmur.pas) | MurmurHash3 32-bit, 64-bit, and 128-bit; `THash128` |
+| [`Floria.Hash.CRC`](../floria-core/src/main/pascal/floria.hash.crc.pas) | CRC-16, CRC-32, CRC-64, incremental `Update*` variants, stream helpers |
+| [`Floria.Hash.Adler`](../floria-core/src/main/pascal/floria.hash.adler.pas) | Adler-32 and streaming/incremental variants |
+| [`Floria.Hash.FNV`](../floria-core/src/main/pascal/floria.hash.fnv.pas) | FNV-1a 32-bit and 64-bit, string/stream helpers |
+| [`Floria.Hash.Murmur`](../floria-core/src/main/pascal/floria.hash.murmur.pas) | MurmurHash3 32-bit, 64-bit, and 128-bit; `THash128` |
 
 Examples:
 
@@ -100,10 +99,10 @@ The `*Stream` helpers accept a `TStream` and an optional byte count
 
 ---
 
-## 3. Compatibility note
+## 3. Checksums
 
-`Floria.Compression.CRC` exists only to keep older imports working. It forwards
-to `Floria.Hash.CRC` and `Floria.Hash.Adler`; use those units in new code.
+Use [`Floria.Hash.CRC`](../floria-core/src/main/pascal/floria.hash.crc.pas) and
+[`Floria.Hash.Adler`](../floria-core/src/main/pascal/floria.hash.adler.pas) for CRC-32 and Adler-32.
 
 ---
 

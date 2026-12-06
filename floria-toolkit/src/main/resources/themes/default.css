@@ -1,0 +1,241 @@
+/* Floria Toolkit - Modern Default (Floria Squircle) Theme */
+
+:root {
+    /* Base Window & Text */
+    --window-bg: #f0f2f5;
+    --text-color: #1e293b;
+    --text-dark: #0f172a;
+    --text-light: #ffffff;
+    --text-active: #020617;
+    --text-disabled: #94a3b8;
+    --disabled-text-color: #94a3b8;
+
+    /* Borders */
+    --border-color: #cbd5e1;
+    --border-hover: #94a3b8;
+    --border-active: #64748b;
+    --border-dark: #94a3b8;
+
+    /* Plates & Buttons (Floria Squircle Identity) */
+    --plate-bg: #f5f7fa;
+    --plate-hover: #ffffff;
+    --plate-active: #e2e8f0;
+    --btn-color: #334155;
+    --btn-border: #ccd1d9;
+    --btn-border-hover: #3b82f6;
+    --btn-border-active: #2563eb;
+    --btn-hover-text: #1d4ed8;
+    --btn-active-text: #0f172a;
+
+    /* Surfaces / Controls (Entry, Container, Menu, Combobox) */
+    --surface-bg: #ffffff;
+
+    /* Accent & Focus */
+    --accent-color: #3b82f6;
+    --accent-hover: #2563eb;
+    --accent-focus: #3b82f6;
+
+    /* Switch & Slider Track */
+    --track-bg: #cbd5e1;
+    --track-border: #94a3b8;
+
+    /* Scrollbar */
+    --scrollbar-track: #f0f2f5;
+    --scrollbar-thumb: #cbd5e1;
+    --scrollbar-hover: #94a3b8;
+    --scrollbar-active: #64748b;
+
+    /* Baseline defaults for window and inheriting widgets */
+    background-color: var(--window-bg);
+    color: var(--text-color);
+}
+
+:root.dark, .dark {
+    /* Dark Base Window & Text */
+    --window-bg: #18181b;
+    --text-color: #f1f5f9;
+    --text-dark: #f4f4f5;
+    --text-light: #ffffff;
+    --text-active: #e4e4e7;
+    --text-disabled: #71717a;
+    --disabled-text-color: #71717a;
+
+    /* Dark Borders */
+    --border-color: #3f3f46;
+    --border-hover: #52525b;
+    --border-active: #27272a;
+    --border-dark: #52525b;
+
+    /* Dark Plates & Buttons (Floria Squircle Identity) */
+    --plate-bg: #25282e;
+    --plate-hover: #2d323b;
+    --plate-active: #1b1d22;
+    --btn-color: #d9dee6;
+    --btn-border: #3b4048;
+    --btn-border-hover: #60a5fa;
+    --btn-border-active: #3b82f6;
+    --btn-hover-text: #ffffff;
+    --btn-active-text: #e2e8f0;
+
+    /* Dark Surfaces / Controls */
+    --surface-bg: #27272a;
+
+    /* Dark Accent & Focus */
+    --accent-color: #3b82f6;
+    --accent-hover: #60a5fa;
+    --accent-focus: #60a5fa;
+
+    /* Dark Switch & Slider Track */
+    --track-bg: #3f3f46;
+    --track-border: #52525b;
+
+    /* Dark Scrollbar */
+    --scrollbar-track: #18181b;
+    --scrollbar-thumb: #3f3f46;
+    --scrollbar-hover: #52525b;
+    --scrollbar-active: #71717a;
+}
+
+window {
+    background-color: var(--window-bg);
+    color: var(--text-color);
+}
+
+button {
+    background-color: var(--plate-bg);
+    color: var(--btn-color);
+    border-color: var(--btn-border);
+    border-width: 1px;
+    border-radius: 7px;
+    box-shadow: 1;
+    transition: all 150ms ease;
+}
+
+button:hover {
+    background-color: var(--plate-hover);
+    border-color: var(--btn-border-hover);
+    color: var(--btn-hover-text);
+}
+
+button:active {
+    background-color: var(--plate-active);
+    border-color: var(--btn-border-active);
+    color: var(--btn-active-text);
+}
+
+button:disabled {
+    color: var(--text-disabled);
+    opacity: 0.6;
+}
+
+textinput, textarea, pathbar, urlbar {
+    background-color: var(--surface-bg);
+    color: var(--text-dark);
+    border-color: var(--border-color);
+    border-width: 1px;
+    border-radius: 5px;
+    box-shadow: 0;
+    transition: border-color 150ms ease;
+}
+
+urlbar, urlbar.dark {
+    border-radius: 9999px;
+}
+
+textinput:focus, textarea:focus, pathbar:focus, urlbar:focus {
+    border-color: var(--accent-focus);
+}
+
+switch {
+    background-color: var(--track-bg);
+    border-color: var(--track-border);
+    border-radius: 12px;
+    transition: all 200ms ease;
+}
+
+switch:checked {
+    background-color: var(--accent-color);
+    border-color: var(--accent-hover);
+}
+
+label {
+    color: var(--text-color);
+}
+
+scrollbar {
+    background-color: var(--scrollbar-track);
+    color: var(--scrollbar-thumb);
+    border-radius: 3px;
+    transition: all 150ms ease;
+}
+
+scrollbar:hover {
+    color: var(--scrollbar-hover);
+}
+
+scrollbar:active {
+    color: var(--scrollbar-active);
+}
+
+menu, tooltip {
+    background-color: var(--surface-bg);
+    border-color: var(--border-color);
+    color: var(--text-color);
+    border-radius: 6px;
+}
+
+menu:hover {
+    background-color: var(--accent-color);
+    color: var(--text-light);
+}
+
+menu:disabled {
+    color: var(--text-disabled);
+}
+
+panel {
+    background-color: var(--surface-bg);
+    border-color: var(--border-color);
+    border-width: 1px;
+    border-radius: 6px;
+}
+
+checkbox, radio {
+    background-color: var(--surface-bg);
+    border-color: var(--border-dark);
+    border-width: 1px;
+    color: var(--text-color);
+    transition: all 150ms ease;
+}
+
+checkbox:checked, radio:checked {
+    background-color: var(--accent-color);
+    border-color: var(--accent-hover);
+}
+
+combobox {
+    background-color: var(--surface-bg);
+    border-color: var(--border-color);
+    border-width: 1px;
+    border-radius: 6px;
+    color: var(--text-dark);
+    box-shadow: 1;
+    transition: border-color 150ms ease;
+}
+
+combobox:focus {
+    border-color: var(--accent-focus);
+}
+
+slider {
+    background-color: var(--track-bg);
+    color: var(--accent-focus);
+}
+
+progressbar {
+    background-color: var(--plate-bg);
+    border-color: var(--border-color);
+    border-width: 1px;
+    border-radius: 6px;
+    color: var(--accent-focus);
+}

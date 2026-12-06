@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project>
+  <name>floria-image</name>
+  <author>Dio Affriza</author>
+  <license>MPL 2.0</license>
+
+  <build>
+    <packaging>library</packaging>
+    <outputDirectory>target</outputDirectory>
+  </build>
+
+  <test>
+    <testSource>TestRunner.pas</testSource>
+    <frameworkOptions>
+      <option>--all --format=plain</option>
+    </frameworkOptions>
+  </test>
+
+  <moduleDependencies>
+    <module>../floria-core</module>
+  </moduleDependencies>
+
+  <profiles>
+    <profile>
+      <id>pic</id>
+      <compilerOptions>
+        <option>-Cg</option>
+      </compilerOptions>
+    </profile>
+  </profiles>
+</project>
