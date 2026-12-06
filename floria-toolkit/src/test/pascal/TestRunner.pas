@@ -5196,16 +5196,18 @@ end;
 procedure TFtDialogsTest.TestMessageDialogCustomButtons();
 var
   dlg: TFtMessageDialog;
-  i, btnCount: Integer;
+  i, btnCount, initialFooterY, initialMsgH: Integer;
   w: TFtWidget;
 begin
   dlg := TFtMessageDialog.Create('Save Changes', 'Save modifications?',
-    'You have unsaved changes in your document.', ftmdQuestion, ftmbCustom);
+    'You have unsaved changes in your document and narrowing the window should wrap every line cleanly.',
+    ftmdQuestion, ftmbCustom);
   try
     dlg.ClearButtons();
     dlg.AddButton('Discard', mrNo, False, True);
     dlg.AddButton('Cancel', mrCancel, False, False);
     dlg.AddButton('Save', mrYes, True, False);
+    dlg.VerificationText := 'Do not show this confirmation again';
 
     AssertEquals('DefaultResult set by IsDefault button', mrYes, dlg.DefaultResult);
     dlg.BuildUI();
@@ -5213,7 +5215,10 @@ begin
     for i := 0 to dlg.FooterHBox.Children.Count - 1 do
     begin
       w := TFtWidget(dlg.FooterHBox.Children[i]);
-      if w is TFtButton then
+      if w is TFtCheckBox then
+        AssertTrue('Verification checkbox uses full text preferred width (> 150px)',
+          w.PreferredWidth > 150)
+      else if w is TFtButton then
       begin
         Inc(btnCount);
         AssertEquals('Message dialog footer button height', 30, w.Height);
@@ -5222,6 +5227,18 @@ begin
       end;
     end;
     AssertEquals('All 3 custom footer buttons created', 3, btnCount);
+
+    initialFooterY := dlg.FooterHBox.Y;
+    initialMsgH := dlg.MessageLabel.Height;
+    dlg.Window.Resize(dlg.Window.Width, dlg.Window.Height + 160, False);
+    AssertTrue('Footer row moves to bottom when dialog height increases',
+      dlg.FooterHBox.Y >= initialFooterY + 150);
+    AssertEquals('Footer row stays anchored 20px above bottom edge',
+      dlg.Window.Height - 20 - dlg.FooterHBox.Height, dlg.FooterHBox.Y);
+
+    dlg.Window.Resize(280, dlg.Window.Height, False);
+    AssertTrue('Message label height grows as dialog narrows and text wraps',
+      dlg.MessageLabel.Height > initialMsgH);
   finally
     dlg.Free();
   end;

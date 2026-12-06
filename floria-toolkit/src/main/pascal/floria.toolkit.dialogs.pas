@@ -69,17 +69,21 @@ type
     FBtnToggleDetails:     TFtButton;
     FDetailsTextArea:      TFtTextArea;
     FDetailsExpanded:      Boolean;
+    FFooterSpacer:         TFtSpacer;
     FFooterHBox:           TFtHBox;
     FVerificationCheckBox: TFtCheckBox;
 
     procedure SetupDefaultButtons();
     function GetEffectiveTitle(): string;
     function GetDialogIconSvg(): string;
+    function MeasureWrappedHeight(const AText: string; AFont: TFtFont; AAvailWidth: Double): Integer;
+    procedure UpdateTextLayoutMetrics();
 
     procedure HandleButtonClick(Sender: TObject);
     procedure HandleToggleDetails(Sender: TObject);
     procedure HandleVerificationToggle(Sender: TObject; AChecked: Boolean);
     procedure HandleWindowKey(Sender: TObject; AKeySym: LongWord; AIsDown: Boolean);
+    procedure HandleWindowResize(Sender: TObject; ANewWidth, ANewHeight: Integer);
   public
     constructor Create(const ATitle, AInstruction, AMessage: string;
       ADialogType: TFtMessageDialogSeverity = ftmdInfo;
@@ -105,6 +109,8 @@ type
     property DefaultResult: Integer read FDefaultResult write FDefaultResult;
     property CancelResult: Integer read FCancelResult write FCancelResult;
     property Window: TFtCustomWindow read FWindow;
+    property InstructionLabel: TFtLabel read FInstructionLabel;
+    property MessageLabel: TFtLabel read FMessageLabel;
     property FooterHBox: TFtHBox read FFooterHBox;
   end;
 
@@ -2386,7 +2392,13 @@ begin
   if not Assigned(FWindow) then Exit;
   FDetailsExpanded := not FDetailsExpanded;
   if Assigned(FDetailsTextArea) then
+  begin
     FDetailsTextArea.Visible := FDetailsExpanded;
+    if FDetailsExpanded then
+      FDetailsTextArea.FlexGrow := 1.0
+    else
+      FDetailsTextArea.FlexGrow := 0.0;
+  end;
   if FDetailsExpanded then
   begin
     if Assigned(FBtnToggleDetails) then
@@ -2397,11 +2409,101 @@ begin
   begin
     if Assigned(FBtnToggleDetails) then
       FBtnToggleDetails.Text := 'Details ▼';
-    newH := FWindow.Height - 140;
+    newH := Max(170, FWindow.Height - 140);
   end;
   FWindow.Resize(FWindow.Width, newH);
   FWindow.UpdateLayout();
   FWindow.Invalidate();
+end;
+
+function TFtMessageDialog.MeasureWrappedHeight(const AText: string; AFont: TFtFont; AAvailWidth: Double): Integer;
+var
+  measurer: TFtLabel;
+  lines: TFtTextLineArray;
+  lh: Double;
+begin
+  if (AText = '') or not Assigned(AFont) then
+    Exit(0);
+  lh := AFont.Height;
+  if lh < (AFont.Ascent + AFont.Descent) then
+    lh := AFont.Ascent + AFont.Descent + 2.0;
+  measurer := TFtLabel.Create(nil);
+  try
+    measurer.WordWrap := True;
+    measurer.Text := AText;
+    lines := measurer.BuildLines(AFont, Max(40.0, AAvailWidth - 4.0));
+    Result := Round(Max(1, Length(lines)) * lh + 4.0);
+  finally
+    measurer.Free();
+  end;
+end;
+
+procedure TFtMessageDialog.UpdateTextLayoutMetrics();
+var
+  contentW, textColW, instH, msgH, textH, contentH: Integer;
+  sysFont, fntInst: TFtFont;
+begin
+  if not Assigned(FWindow) then Exit;
+  contentW := Max(120, FWindow.Width - 40);
+  textColW := contentW;
+  if Assigned(FIconWidget) then
+    textColW := Max(80, contentW - 48 - 16);
+
+  sysFont := FtGetSystemFont();
+  if not Assigned(sysFont) then
+    sysFont := FtFontManager().GetFont('sans-serif,10');
+
+  instH := 0;
+  msgH := 0;
+  if Assigned(FInstructionLabel) and (FInstruction <> '') then
+  begin
+    fntInst := FtFontManager().GetFont(sysFont.FamilyName + ',' + IntToStr(Round(sysFont.Size * 1.15)) + ',bold');
+    if not Assigned(fntInst) then fntInst := sysFont;
+    instH := MeasureWrappedHeight(FInstruction, fntInst, textColW);
+    FInstructionLabel.PreferredHeight := instH;
+    FInstructionLabel.Height := instH;
+    FInstructionLabel.FlexShrink := 0.0;
+  end;
+
+  if Assigned(FMessageLabel) and (FMessage <> '') then
+  begin
+    msgH := MeasureWrappedHeight(FMessage, sysFont, textColW);
+    FMessageLabel.PreferredHeight := msgH;
+    FMessageLabel.Height := msgH;
+    FMessageLabel.FlexShrink := 0.0;
+  end;
+
+  textH := instH + msgH;
+  if Assigned(FInstructionLabel) and Assigned(FMessageLabel) then
+    textH := textH + 6;
+  if Assigned(FTextVBox) then
+  begin
+    FTextVBox.PreferredHeight := textH;
+    FTextVBox.Height := textH;
+  end;
+
+  contentH := Max(48, textH);
+  if Assigned(FContentHBox) then
+  begin
+    FContentHBox.PreferredHeight := contentH;
+    FContentHBox.Height := contentH;
+    FContentHBox.FlexShrink := 0.0;
+  end;
+
+  if Assigned(FDetailsTextArea) then
+    FDetailsTextArea.PreferredWidth := contentW;
+end;
+
+procedure TFtMessageDialog.HandleWindowResize(Sender: TObject; ANewWidth, ANewHeight: Integer);
+begin
+  UpdateTextLayoutMetrics();
+  if Assigned(FRootVBox) then
+  begin
+    FRootVBox.SetBounds(0, 0, ANewWidth, ANewHeight);
+    FRootVBox.UpdateLayout();
+  end;
+  if Assigned(FWindow) then
+    FWindow.Invalidate();
 end;
 
 procedure TFtMessageDialog.HandleVerificationToggle(Sender: TObject; AChecked: Boolean);
@@ -2431,23 +2533,24 @@ procedure TFtMessageDialog.BuildUI();
 var
   dlgW, dlgH: Integer;
   contentW, textColW: Integer;
-  sysFont, fntInst, fntMsg: TFtFont;
-  instLines, msgLines: TFtTextLineArray;
+  sysFont, fntInst: TFtFont;
   instH, msgH, textH, contentH: Integer;
-  verificationH, detailsH, buttonsH: Integer;
+  detailsH, buttonsH: Integer;
   svgIcon: string;
   btn: TFtButton;
   i: Integer;
   posX, posY: Integer;
   btnW: Integer;
-  measurer: TFtLabel;
   detailsHBox: TFtHBox;
 begin
   if Assigned(FWindow) then Exit;
 
   SetupDefaultButtons();
 
-  dlgW := 480;
+  if FVerificationText <> '' then
+    dlgW := 520
+  else
+    dlgW := 480;
   contentW := dlgW - 40;
   textColW := contentW - 48 - 16; { 48px icon + 16px gap }
 
@@ -2457,50 +2560,32 @@ begin
 
   instH := 0;
   msgH := 0;
-  measurer := TFtLabel.Create(nil);
-  try
-    measurer.WordWrap := True;
-    if FInstruction <> '' then
-    begin
-      fntInst := FtFontManager().GetFont(sysFont.FamilyName + ',' + IntToStr(Round(sysFont.Size * 1.15)) + ',bold');
-      if not Assigned(fntInst) then fntInst := sysFont;
-      measurer.Text := FInstruction;
-      instLines := measurer.BuildLines(fntInst, textColW);
-      instH := Length(instLines) * Round(fntInst.Size * 1.35) + 6;
-      if instH < Round(fntInst.Size * 1.35) then instH := Round(fntInst.Size * 1.35) + 6;
-    end;
-
-    if FMessage <> '' then
-    begin
-      fntMsg := sysFont;
-      measurer.Text := FMessage;
-      msgLines := measurer.BuildLines(fntMsg, textColW);
-      msgH := Length(msgLines) * Round(fntMsg.Size * 1.35) + 6;
-      if msgH < Round(fntMsg.Size * 1.35) then msgH := Round(fntMsg.Size * 1.35) + 6;
-    end;
-  finally
-    measurer.Free();
+  if FInstruction <> '' then
+  begin
+    fntInst := FtFontManager().GetFont(sysFont.FamilyName + ',' + IntToStr(Round(sysFont.Size * 1.15)) + ',bold');
+    if not Assigned(fntInst) then fntInst := sysFont;
+    instH := MeasureWrappedHeight(FInstruction, fntInst, textColW);
   end;
+
+  if FMessage <> '' then
+    msgH := MeasureWrappedHeight(FMessage, sysFont, textColW);
 
   textH := instH + msgH;
   if (FInstruction <> '') and (FMessage <> '') then
     textH := textH + 6;
   contentH := Max(48, textH);
 
-  verificationH := 0;
-  if FVerificationText <> '' then
-    verificationH := 26 + 12;
-
   detailsH := 0;
   if FDetails <> '' then
-    detailsH := 28 + 10;
+    detailsH := 28 + 14;
 
-  buttonsH := 30 + 16;
-  dlgH := 40 + contentH + detailsH + verificationH + buttonsH;
+  buttonsH := 30 + 14;
+  dlgH := 40 + contentH + detailsH + buttonsH;
   if dlgH < 170 then dlgH := 170;
 
   FWindow := FtCreateWindow(dlgW, dlgH, GetEffectiveTitle(), ftwtDialog);
   FWindow.OnWindowKey := @HandleWindowKey;
+  FWindow.OnResize := @HandleWindowResize;
 
   FRootVBox := TFtVBox.Create(FWindow);
   FRootVBox.SetBounds(0, 0, dlgW, dlgH);
@@ -2570,15 +2655,27 @@ begin
     FDetailsTextArea.InlineStyle := 'font-family: monospace; font-size: 11px;';
   end;
 
+  FFooterSpacer := TFtSpacer.Create(FRootVBox);
+  FFooterSpacer.FlexGrow := 1.0;
+  FFooterSpacer.FlexBasis := 0.0;
+  FFooterSpacer.PreferredHeight := 0;
+
   FFooterHBox := TFtHBox.Create(FRootVBox);
   FFooterHBox.AlignItems := ftaiCenter;
   FFooterHBox.Gap := 8.0;
+  FFooterHBox.PreferredHeight := 30;
+  FFooterHBox.Height := 30;
+  FFooterHBox.FlexShrink := 0.0;
 
   if FVerificationText <> '' then
   begin
     FVerificationCheckBox := TFtCheckBox.Create(FFooterHBox);
     FVerificationCheckBox.Text := FVerificationText;
     FVerificationCheckBox.Checked := FVerificationChecked;
+    FVerificationCheckBox.PreferredWidth := FVerificationCheckBox.GetPreferredWidth();
+    FVerificationCheckBox.PreferredHeight := FVerificationCheckBox.GetPreferredHeight();
+    FVerificationCheckBox.SetBounds(0, 0, FVerificationCheckBox.PreferredWidth, FVerificationCheckBox.PreferredHeight);
+    FVerificationCheckBox.FlexShrink := 1.0;
     FVerificationCheckBox.OnChange := @HandleVerificationToggle;
   end;
 
@@ -2594,7 +2691,10 @@ begin
     btnW := Max(80, Round(btn.GetPreferredWidth() + 24));
     btn.SetBounds(0, 0, btnW, 30);
     btn.PreferredWidth := btnW;
+    btn.FlexShrink := 0.0;
   end;
+
+  UpdateTextLayoutMetrics();
 
   if Assigned(GActiveWindow) and (GActiveWindow <> FWindow) and (GActiveWindow.Width > 0) then
   begin

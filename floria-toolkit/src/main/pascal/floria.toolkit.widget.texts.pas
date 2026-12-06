@@ -383,14 +383,16 @@ begin
   fnt := GetResolvedFont();
   if Assigned(fnt) then
   begin
-    lineHeight := fnt.Size * 1.35;
+    lineHeight := fnt.Height;
+    if lineHeight < (fnt.Ascent + fnt.Descent) then
+      lineHeight := fnt.Ascent + fnt.Descent + 2.0;
     if FWordWrap and (Width > 20) and (FText <> '') then
     begin
       lines := BuildLines(fnt, Width - 4.0);
       if Length(lines) > 0 then
-        Exit(Round(Length(lines) * lineHeight) + 6);
+        Exit(Round(Length(lines) * lineHeight) + 4);
     end;
-    Result := Round(fnt.Size * 1.5);
+    Result := Round(Max(fnt.Size * 1.5, lineHeight));
   end
   else
     Result := 20;
