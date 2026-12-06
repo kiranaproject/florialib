@@ -4,7 +4,6 @@
 # Requirements:
 #   - FPC 3.2.3+
 #   - Pasbuild 1.9+
-#   - fpGUI framework + its extras/aggpas package
 #   - lazbuild and python3
 #
 # CI should export FLORIA_REQUIRE_DISPLAY=1 and FLORIA_REQUIRE_GL=1 after

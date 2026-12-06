@@ -9,7 +9,7 @@ uses
   Floria.Image.Core,
   Floria.Unicode.BiDi,
   Floria.Font,
-  Floria.Canvas.Agg,
+  Floria.Canvas.CPU,
   Floria.Geometry,
   Floria.Text.Paragraph;
 
@@ -536,11 +536,11 @@ var
   Img: TFloriaImage;
   Builder: TFloriaParagraphBuilder;
   Paragraph: TFloriaParagraph;
-  Canvas: TFloriaCanvasAgg;
+  Canvas: TFloriaCanvasCPU;
 begin
   Img := TFloriaImage.Create(300, 150);
   try
-    Canvas := TFloriaCanvasAgg.Create(Img);
+    Canvas := TFloriaCanvasCPU.Create(Img);
     try
       Canvas.Clear(1.0, 1.0, 1.0);
 

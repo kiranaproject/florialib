@@ -2,8 +2,7 @@ unit Floria.Font;
 
 // Floria.Font
 // ===========
-// FreeType font engine and cache manager built on top of AggPas
-// (agg_font_freetype, agg_font_cache_manager).
+// First-party FreeType font engine and glyph cache manager via Floria.Font.FreeType.
 // Supports DPI scaling, stem darkening (gamma correction), system font detection,
 // fontconfig matching, and fallback font chaining (e.g. CJK glyph fallback).
 
@@ -13,10 +12,8 @@ interface
 
 uses
   SysUtils, Classes, Process, Math,
-  agg_gamma_functions,
-  agg_font_freetype,
-  agg_font_cache_manager,
-  Floria.Unicode.BiDi;
+  Floria.Unicode.BiDi,
+  Floria.Font.FreeType;
 
 const
   FT_LAYOUT_CACHE_BUCKETS = 64;
@@ -72,9 +69,7 @@ type
     FFontPath    : string;
     FFaceIndex   : Cardinal;
     FFontDesc    : string;
-    FGamPower    : gamma_power;
-    FEngine      : font_engine_freetype_int32;
-    FCacheManager: font_cache_manager;
+    FFreeType    : TFloriaFreeTypeFont;
     FLoaded          : Boolean;
     FAscent          : Double;   // In device pixels
     FDescent         : Double;   // In device pixels
@@ -89,8 +84,8 @@ type
     function GetFallbackFont(): TFloriaFont;
     function GetDynamicLatinFont(): TFloriaFont;
     function MeasureClusterAdvance(const AClusterText: string; ATargetH: Integer;
-                                   ALatinCM: font_cache_manager_ptr;
-                                   var APrevCM: font_cache_manager_ptr;
+                                   var APrevEngine: TFloriaFreeTypeFont;
+                                   var APrevGlyphIdx: Cardinal;
                                    var AFirst: Boolean;
                                    var AX, AY: Double): Double;
     function ComputeTextLayout(const AText: string; ABaseDir: TFloriaBiDiBaseDir): TFloriaTextLayout;
@@ -102,7 +97,8 @@ type
     procedure ClearLayoutCache();
     function GetTextLayout(const AText: string; ABaseDir: TFloriaBiDiBaseDir = fbbAuto): TFloriaTextLayout;
     function GetTextWidth(const AText: string): Double;
-    function CacheManagerPtr(): font_cache_manager_ptr;
+    function ResolveGlyph(const ACharCode: Cardinal; out AOwnerEngine: TFloriaFreeTypeFont): PFloriaCachedGlyph;
+    function FreeTypeFont(): TFloriaFreeTypeFont; inline;
 
     property FamilyName      : string       read FFamilyName;
     property Size            : Double       read FSize;
@@ -304,8 +300,7 @@ begin
   FDescent := px * 0.2;
   FHeight := px;
 
-  FEngine.Construct();
-  FCacheManager.Construct(@FEngine);
+  FFreeType := TFloriaFreeTypeFont.Create();
   ClearLayoutCache();
 
   if FFontPath <> '' then
@@ -315,8 +310,7 @@ end;
 destructor TFloriaFont.Destroy();
 begin
   ClearLayoutCache();
-  FCacheManager.Destruct();
-  FEngine.Destruct();
+  FFreeType.Free();
   inherited Destroy();
 end;
 
@@ -339,25 +333,13 @@ var
 begin
   if not FileExists(FFontPath) then Exit;
 
-  FLoaded := FEngine.load_font(PChar(FFontPath), FFaceIndex, glyph_ren_agg_gray8);
+  pixelHeight := FSize * (FDPI / 72.0);
+  FLoaded := FFreeType.LoadFont(FFontPath, FFaceIndex, pixelHeight, FGamma, True);
   if FLoaded then
   begin
-    // Convert point size (pt) to device pixel height based on screen DPI
-    pixelHeight := FSize * (FDPI / 72.0);
-    FEngine.height_(pixelHeight);
-    FEngine.flip_y_(True);
-    FEngine.hinting_(True);
-
-    // Stem darkening / gamma correction for solid font strokes matching desktop standards
-    if FGamma > 0.0 then
-    begin
-      FGamPower.Construct(FGamma);
-      FEngine.gamma_(@FGamPower);
-    end;
-
-    FAscent := FEngine._ascender();
-    FDescent := Abs(FEngine._descender());
-    FHeight := FEngine._height();
+    FAscent := FFreeType.Ascender;
+    FDescent := FFreeType.Descent;
+    FHeight := FFreeType.Height;
   end;
 end;
 
@@ -367,11 +349,7 @@ begin
   FGamma := AValue;
   if FLoaded then
   begin
-    FGamPower.Construct(FGamma);
-    FEngine.gamma_(@FGamPower);
-    // Reset cache so existing glyphs are re-rasterized with the new gamma
-    FCacheManager.Destruct();
-    FCacheManager.Construct(@FEngine);
+    FFreeType.SetGamma(FGamma);
     ClearLayoutCache();
   end;
 end;
@@ -540,8 +518,8 @@ begin
 end;
 
 function TFloriaFont.MeasureClusterAdvance(const AClusterText: string; ATargetH: Integer;
-                                           ALatinCM: font_cache_manager_ptr;
-                                           var APrevCM: font_cache_manager_ptr;
+                                           var APrevEngine: TFloriaFreeTypeFont;
+                                           var APrevGlyphIdx: Cardinal;
                                            var AFirst: Boolean;
                                            var AX, AY: Double): Double;
 var
@@ -549,11 +527,8 @@ var
   Str_: PChar;
   CharLen: LongInt;
   CharId: Cardinal;
-  Glyph, OrigGlyph, FbGlyph, LatinGlyph: glyph_cache_ptr;
-  Fb: TFloriaFont;
-  CurCM: font_cache_manager_ptr;
-  Depth: Integer;
-  FoundFb: Boolean;
+  Glyph: PFloriaCachedGlyph;
+  CurEngine: TFloriaFreeTypeFont;
   EmojiImg: TFloriaImage;
 begin
   StartX := AX;
@@ -572,61 +547,20 @@ begin
       else
         AX := AX + ATargetH * 1.05 + 2.0;
       AFirst := True;
-      APrevCM := nil;
+      APrevEngine := nil;
+      APrevGlyphIdx := 0;
       Continue;
     end;
 
-    Glyph := nil;
-    CurCM := @FCacheManager;
-
-    if (ALatinCM <> nil) and (CharId >= 33) and (CharId <= 255) then
-    begin
-      LatinGlyph := ALatinCM^.glyph(CharId);
-      if (LatinGlyph <> nil) and (LatinGlyph^.glyph_index <> 0) then
-      begin
-        Glyph := LatinGlyph;
-        CurCM := ALatinCM;
-      end;
-    end;
-
-    if Glyph = nil then
-    begin
-      Glyph := FCacheManager.glyph(CharId);
-      CurCM := @FCacheManager;
-      if (Glyph = nil) or (Glyph^.glyph_index = 0) then
-      begin
-        OrigGlyph := Glyph;
-        Fb := FallbackFont;
-        Depth := 0;
-        FoundFb := False;
-        while Assigned(Fb) and Fb.Loaded and (Fb <> Self) and (Depth < 16) do
-        begin
-          FbGlyph := Fb.CacheManagerPtr()^.glyph(CharId);
-          if (FbGlyph <> nil) and (FbGlyph^.glyph_index <> 0) then
-          begin
-            Glyph := FbGlyph;
-            CurCM := Fb.CacheManagerPtr();
-            FoundFb := True;
-            Break;
-          end;
-          Fb := Fb.FallbackFont;
-          Inc(Depth);
-        end;
-        if not FoundFb then
-        begin
-          Glyph := OrigGlyph;
-          CurCM := @FCacheManager;
-        end;
-      end;
-    end;
-
+    Glyph := ResolveGlyph(CharId, CurEngine);
     if Glyph <> nil then
     begin
-      if (not AFirst) and (APrevCM = CurCM) then
-        CurCM^.add_kerning(@AX, @AY);
+      if (not AFirst) and (APrevEngine = CurEngine) and Assigned(CurEngine) then
+        CurEngine.AddKerning(APrevGlyphIdx, Glyph^.GlyphIndex, AX, AY);
       AFirst := False;
-      APrevCM := CurCM;
-      AX := AX + Glyph^.advance_x;
+      APrevEngine := CurEngine;
+      APrevGlyphIdx := Glyph^.GlyphIndex;
+      AX := AX + Glyph^.AdvanceX;
     end;
   end;
   Result := AX - StartX;
@@ -641,8 +575,8 @@ var
   N, CCount, I, MaxEnd: Integer;
   X, Y, ClusterLeft, FallbackCharW: Double;
   First: Boolean;
-  PrevCM, LatinCM: font_cache_manager_ptr;
-  LatinFont: TFloriaFont;
+  PrevEngine: TFloriaFreeTypeFont;
+  PrevGlyphIdx: Cardinal;
   TargetH: Integer;
   HasBiDi: Boolean;
   ClusterStr: string;
@@ -682,16 +616,11 @@ begin
   TargetH := Round(FHeight * 0.95);
   if TargetH < 8 then TargetH := 8;
 
-  LatinFont := DynamicLatinFont;
-  if Assigned(LatinFont) and LatinFont.Loaded then
-    LatinCM := LatinFont.CacheManagerPtr()
-  else
-    LatinCM := nil;
-
   X := 0.0;
   Y := 0.0;
   First := True;
-  PrevCM := nil;
+  PrevEngine := nil;
+  PrevGlyphIdx := 0;
 
   HasBiDi := (ABaseDir = fbbRTL) or TFloriaBiDi.HasRTL(AText);
   if not HasBiDi then
@@ -725,7 +654,7 @@ begin
 
       SetString(ClusterStr, MarkP, P - MarkP);
       ClusterLeft := X;
-      MeasureClusterAdvance(ClusterStr, TargetH, LatinCM, PrevCM, First, X, Y);
+      MeasureClusterAdvance(ClusterStr, TargetH, PrevEngine, PrevGlyphIdx, First, X, Y);
       if X < ClusterLeft then X := ClusterLeft;
 
       Result.Clusters[CCount].VisualLeft   := ClusterLeft;
@@ -748,7 +677,7 @@ begin
   for I := 0 to High(VC) do
   begin
     ClusterLeft := X;
-    MeasureClusterAdvance(VC[I].Text, TargetH, LatinCM, PrevCM, First, X, Y);
+    MeasureClusterAdvance(VC[I].Text, TargetH, PrevEngine, PrevGlyphIdx, First, X, Y);
     if X < ClusterLeft then X := ClusterLeft;
 
     Result.Clusters[I].VisualLeft   := ClusterLeft;
@@ -1140,9 +1069,57 @@ begin
   SetLength(Result, Count);
 end;
 
-function TFloriaFont.CacheManagerPtr(): font_cache_manager_ptr;
+function TFloriaFont.ResolveGlyph(const ACharCode: Cardinal; out AOwnerEngine: TFloriaFreeTypeFont): PFloriaCachedGlyph;
+var
+  LatinFont, Fb: TFloriaFont;
+  OrigGlyph, FbGlyph, LatinGlyph: PFloriaCachedGlyph;
+  Depth: Integer;
 begin
-  Result := @FCacheManager;
+  Result := nil;
+  AOwnerEngine := FFreeType;
+  if not FLoaded then Exit;
+
+  if (ACharCode >= 33) and (ACharCode <= 255) then
+  begin
+    LatinFont := DynamicLatinFont;
+    if Assigned(LatinFont) and LatinFont.Loaded then
+    begin
+      LatinGlyph := LatinFont.FFreeType.GetGlyph(ACharCode);
+      if (LatinGlyph <> nil) and (LatinGlyph^.GlyphIndex <> 0) then
+      begin
+        AOwnerEngine := LatinFont.FFreeType;
+        Exit(LatinGlyph);
+      end;
+    end;
+  end;
+
+  OrigGlyph := FFreeType.GetGlyph(ACharCode);
+  if (OrigGlyph <> nil) and (OrigGlyph^.GlyphIndex <> 0) then
+  begin
+    AOwnerEngine := FFreeType;
+    Exit(OrigGlyph);
+  end;
+
+  Fb := FallbackFont;
+  Depth := 0;
+  while Assigned(Fb) and Fb.Loaded and (Fb <> Self) and (Depth < 16) do
+  begin
+    FbGlyph := Fb.FFreeType.GetGlyph(ACharCode);
+    if (FbGlyph <> nil) and (FbGlyph^.GlyphIndex <> 0) then
+    begin
+      AOwnerEngine := Fb.FFreeType;
+      Exit(FbGlyph);
+    end;
+    Fb := Fb.FallbackFont;
+    Inc(Depth);
+  end;
+
+  Result := OrigGlyph;
+end;
+
+function TFloriaFont.FreeTypeFont(): TFloriaFreeTypeFont;
+begin
+  Result := FFreeType;
 end;
 
 // ============================================================================

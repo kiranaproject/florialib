@@ -14,14 +14,10 @@ unit Floria.Image.Core;
 interface
 
 uses
-  Classes, SysUtils,
-  agg_basics,
-  agg_rendering_buffer,
-  agg_pixfmt,
-  agg_pixfmt_rgba;
+  Classes, SysUtils;
 
 type
-  // 32-bit BGRA pixel (native AggPas / Cairo / XCB visual format in little-endian)
+  // 32-bit BGRA pixel (native XCB / compositor visual format in little-endian)
   TBgraPixel = packed record
     B : Byte;
     G : Byte;
@@ -151,7 +147,7 @@ type
   end;
 
   // TFloriaImage
-  // 2D raster image buffer with integrated AggPas rendering surface
+  // 2D raster image buffer with scanline memory management
   TFloriaImage = class
   private
     FWidth       : Integer;
@@ -159,8 +155,6 @@ type
     FStride      : Integer;
     FPixelBuffer : Pointer;
     FPixelFormat : TFloriaPixelFormat;
-    FRenderingBuf: rendering_buffer;
-    FPixFormat   : pixel_formats;
     FIsPremultiplied: Boolean;
     FTextureID   : Cardinal;
     FTextureDirty: Boolean;
@@ -195,9 +189,6 @@ type
     procedure DemultiplyAlpha();
     procedure InvalidateTexture();
 
-    function PixFormatPtr(): pixel_formats_ptr;
-    function RenderingBufPtr(): rendering_buffer_ptr;
-
     procedure LoadFromFile(const AFileName: string);
     procedure LoadFromStream(AStream: TStream);
     procedure LoadFromMemory(const AData: Pointer; const ASize: Integer);
@@ -215,6 +206,19 @@ type
     property TextureDirty: Boolean            read FTextureDirty write FTextureDirty;
     property Pixels[const X, Y: Integer]: TBgraPixel read GetPixel write SetPixel;
     property Scanline[const Y: Integer]: Pointer     read GetScanline;
+  end;
+
+  // Lightweight non-owning view over a 32-bit BGRA scanline surface
+  PFloriaRasterBuffer = ^TFloriaRasterBuffer;
+  TFloriaRasterBuffer = record
+    Data   : Pointer;
+    Width  : Integer;
+    Height : Integer;
+    Stride : Integer; // Bytes per row
+    function IsValid(): Boolean; inline;
+    function Scanline(const Y: Integer): Pointer; inline;
+    procedure Attach(AData: Pointer; const AWidth, AHeight, AStride: Integer);
+    procedure AttachImage(AImage: TFloriaImage);
   end;
 
 // Global codec registration and detection routines
@@ -455,7 +459,6 @@ begin
     FreeMem(FPixelBuffer);
     FPixelBuffer := nil;
   end;
-  FRenderingBuf.Construct();
   inherited Destroy();
 end;
 
@@ -500,26 +503,46 @@ begin
     TotalBytes := Int64(FHeight) * Int64(FStride);
     GetMem(FPixelBuffer, TotalBytes);
     FillChar(FPixelBuffer^, TotalBytes, 0);
-    FRenderingBuf.Construct();
-    FRenderingBuf.attach(int8u_ptr(FPixelBuffer), FWidth, FHeight, FStride);
-    pixfmt_bgra32(FPixFormat, @FRenderingBuf);
   end
   else
   begin
     FStride := 0;
     FPixelBuffer := nil;
-    FRenderingBuf.Construct();
   end;
 end;
 
-function TFloriaImage.PixFormatPtr(): pixel_formats_ptr;
+function TFloriaRasterBuffer.IsValid(): Boolean;
 begin
-  Result := @FPixFormat;
+  Result := (Data <> nil) and (Width > 0) and (Height > 0) and (Stride >= Width * 4);
 end;
 
-function TFloriaImage.RenderingBufPtr(): rendering_buffer_ptr;
+function TFloriaRasterBuffer.Scanline(const Y: Integer): Pointer;
 begin
-  Result := @FRenderingBuf;
+  if (Data <> nil) and (Y >= 0) and (Y < Height) then
+    Result := PByte(Data) + (PtrInt(Y) * PtrInt(Stride))
+  else
+    Result := nil;
+end;
+
+procedure TFloriaRasterBuffer.Attach(AData: Pointer; const AWidth, AHeight, AStride: Integer);
+begin
+  Data := AData;
+  Width := AWidth;
+  Height := AHeight;
+  if AStride > 0 then
+    Stride := AStride
+  else if AWidth > 0 then
+    Stride := AWidth * 4
+  else
+    Stride := 0;
+end;
+
+procedure TFloriaRasterBuffer.AttachImage(AImage: TFloriaImage);
+begin
+  if Assigned(AImage) then
+    Attach(AImage.PixelBuffer, AImage.Width, AImage.Height, AImage.Stride)
+  else
+    Attach(nil, 0, 0, 0);
 end;
 
 procedure TFloriaImage.InvalidateTexture();

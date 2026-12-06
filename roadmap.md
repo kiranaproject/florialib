@@ -134,6 +134,11 @@ gantt
     section Phase 3: GPU Vector Core
     Hybrid GPU Pipeline (Atlas + Shaders)     :p3_1, 2027-06, 2027-09
     Native GPU Path Renderer (Compute/Tess)   :p3_2, 2027-09, 2028-02
+    section Phase 4: First-Party CPU Core
+    Buffer, Blender & FreeType FFI            :p4_1, 2028-02, 2028-03
+    Floria.Raster.* Analytic Scanline Engine  :p4_2, 2028-03, 2028-05
+    Floria.Canvas.CPU & A/B Golden Parity     :p4_3, 2028-05, 2028-06
+    Consumer Cutover & fpgui Removal          :p4_4, 2028-06, 2028-07
 ```
 
 ---
@@ -330,6 +335,26 @@ gantt
   - Corner radius clamping conforming to CSS3 corner overlap specification (§4.5), ensuring large-radius pill capsules (`border-radius: 9999px`) render flawlessly without SDF discard.
   - Sub-pixel glyph positioning and dynamic texture atlas integration for crisp typography.
 - Verified with unit tests and full toolkit regression tests; the complete `florialib` suite passes.
+
+---
+
+### Phase 4: First-Party CPU Rasterizer and AggPas Removal — [COMPLETED]
+*Goal: Eliminate the remaining `fpgui-framework` (`extras/aggpas`) dependency by implementing pure Object Pascal CPU rendering units (`Floria.Raster.*`, `Floria.Font.FreeType`, `Floria.Canvas.CPU`).*
+
+See the engineering specification in [**First-Party CPU Rasterizer and AggPas Removal Roadmap**](docs/cpu-renderer-roadmap.md).
+
+- **4.1 Buffer and Blender Decoupling (`Floria.Image.Core`, `Floria.Canvas.Blend`)** — [COMPLETED]:
+  - Replaced `agg_rendering_buffer`, `agg_pixfmt`, and `agg_color` dependencies with `TFloriaRasterBuffer` and direct 29-mode span compositing (`FloriaBlendSpanSolid`, `FloriaBlendSpanColors`).
+- **4.2 Core Analytic Scanline Rasterizer (`Floria.Raster.*`)** — [COMPLETED]:
+  - Implemented 24.8 fixed-point 256-level analytic AA cell accumulation (`Floria.Raster.Cells`), nonzero/even-odd winding sweep (`Floria.Raster.Scanline`), curve flattening (`Floria.Raster.Path`), direct polyline stroker (`Floria.Raster.Stroke`), gradient stop LUTs (`Floria.Raster.Gradient`), and bilinear image span sampling (`Floria.Raster.Span`).
+- **4.3 Dynamic FreeType Binding and Glyph Cache (`Floria.Font.FreeType`, `Floria.Font`, `Floria.Text.Emoji`)** — [COMPLETED]:
+  - Replaced `agg_font_freetype*`, `agg_font_cache_manager`, and `agg_gamma_functions` with dynamic `libfreetype.so.6` `dynlibs` bindings and `TFloriaFreeTypeFont` supporting grayscale bitmaps, EM-scaled metrics, gamma LUTs, outline decomposition, and `FT_LOAD_COLOR` emoji strikes.
+- **4.4 Native CPU Canvas (`Floria.Canvas.CPU`) and Dual-Backend Parity** — [COMPLETED]:
+  - Implemented `TFloriaCanvasCPU` (`class(TFloriaCanvas)`) and verified sub-pixel AA parity against `TFloriaCanvasAgg` golden renders.
+- **4.5 Downstream Consumer Cutover** — [COMPLETED]:
+  - Migrated `Floria.SVG.Rasterizer`, `Floria.Text.Paragraph`, `Floria.DisplayList*`, `Floria.GPU.Atlas`, `Floria.XCB.WM.Compositor`, `Floria.Path.Ops`, `floria-toolkit` (`TFtCanvasCPU`), `filesama`, and `wmsama` onto `TFloriaCanvas` and `TFloriaCanvasCPU`.
+- **4.6 `fpgui-framework` Removal and Guard Flip** — [COMPLETED]:
+  - Deleted `Floria.Canvas.Agg`, removed `fpgui-framework` from `project.xml`, `florialib.lpk`, `florialib.pas`, and `tools/`, and updated `scripts/check-repo.py` to enforce zero `agg_*` imports.
 
 ---
 

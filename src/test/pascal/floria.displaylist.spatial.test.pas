@@ -7,7 +7,7 @@ interface
 uses
   Classes, SysUtils, Math, fpcunit, testregistry,
   Floria.Image.Core,
-  Floria.Canvas.Agg,
+  Floria.Canvas.CPU,
   Floria.Geometry,
   Floria.DisplayList,
   Floria.DisplayList.Clip,
@@ -389,7 +389,7 @@ var
   Recorder: TFloriaPictureRecorder;
   Pic: TFloriaPicture;
   SpatialList: TFloriaSpatialDisplayList;
-  Canvas: TFloriaCanvasAgg;
+  Canvas: TFloriaCanvasCPU;
   TargetImg: TFloriaImage;
 begin
   Recorder := TFloriaPictureRecorder.Create();
@@ -404,7 +404,7 @@ begin
   end;
 
   TargetImg := TFloriaImage.Create(100, 100);
-  Canvas := TFloriaCanvasAgg.Create(TargetImg);
+  Canvas := TFloriaCanvasCPU.Create(TargetImg);
   SpatialList := TFloriaSpatialDisplayList.Create(Pic, True);
   try
     // Playback with viewport covering only the top-left region

@@ -15,7 +15,6 @@ program PathGolden;
 // Run this only while the Clipper2 adapter is still present:
 //
 //   fpc -Fu../../target/units -Fu../../src/test/pascal \
-//       -Fu$HOME/.pasbuild/repository/fpgui-framework/2.2.0-SNAPSHOT/x86_64-linux-3.2.3/units \
 //       -FE../../target/tools -o../../target/tools/pathgolden pathgolden.pas
 //   ../../target/tools/pathgolden > ../../src/test/pascal/floria.path.golden.data.pas
 //

@@ -9,7 +9,7 @@ uses
   Classes, SysUtils, Math,
   Floria.Geometry,
   Floria.Image.Core,
-  Floria.Canvas.Agg,
+  Floria.Canvas,
   Floria.DisplayList,
   Floria.DisplayList.Clip;
 
@@ -99,7 +99,7 @@ type
     destructor Destroy(); override;
 
     function QueryVisibleOps(const AViewport: TRectD): TIntegerDynArray;
-    procedure PlaybackViewport(ACanvas: TFloriaCanvasAgg; const AViewport: TRectD);
+    procedure PlaybackViewport(ACanvas: TFloriaCanvas; const AViewport: TRectD);
 
     property Picture: TFloriaPicture read FPicture;
     property Index  : TFloriaRTree2D read FIndex;
@@ -578,7 +578,7 @@ begin
     SetLength(Result, 0);
 end;
 
-procedure TFloriaSpatialDisplayList.PlaybackViewport(ACanvas: TFloriaCanvasAgg; const AViewport: TRectD);
+procedure TFloriaSpatialDisplayList.PlaybackViewport(ACanvas: TFloriaCanvas; const AViewport: TRectD);
 begin
   if Assigned(FPicture) and Assigned(ACanvas) then
     FPicture.Playback(ACanvas, AViewport);

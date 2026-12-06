@@ -11,10 +11,9 @@ unit Floria.Path.Ops;
 //   - Polygon Offsetting & Inflation (Round, Miter, Square, Bevel joins)
 //   - Path Simplification & Douglas-Peucker reduction
 //   - Winding Rule Support: NonZero, EvenOdd, Positive, Negative
-//   - Seamless interoperability:
-//       * AggPas path_storage
+//   - Interoperability:
 //       * SVG path data strings & TSVGPathData
-//       * Clipper2 TPathsD / TPaths64
+//       * Native geometry TPathsD
 
 {$mode objfpc}{$H+}
 {$modeswitch advancedrecords}
@@ -23,9 +22,6 @@ interface
 
 uses
   Classes, SysUtils, Math,
-  agg_basics,
-  agg_path_storage,
-  agg_conv_curve,
   Floria.SVG.Types,
   Floria.SVG.Path,
   Floria.Geometry,
@@ -125,12 +121,6 @@ type
     function ToPathsD(): TPathsD;
     procedure FromPathsD(const APaths: TPathsD);
 
-    // --- Interoperability: AggPas path_storage ---
-    procedure ExportToAggPath(var APathStorage: path_storage);
-    procedure ImportFromAggPath(var APathStorage: path_storage);
-    function ToAggPath(): path_storage;
-    class function FromAggPath(var APathStorage: path_storage): TFloriaPath; static;
-
     // --- Interoperability: SVG ---
     function ToSVGString(): string;
     procedure FromSVGString(const AData: string);
@@ -150,14 +140,6 @@ type
                        EndType: TFloriaPathEndType = fpetPolygon;
                        MiterLimit: Double = 2.0): TFloriaPath;
   function PathSimplify(const Path: TFloriaPath; Tolerance: Double = 0.25): TFloriaPath;
-
-  // -------------------------------------------------------------------------
-  // Direct Boolean Operations on AggPas path_storage
-  // -------------------------------------------------------------------------
-  function PathUnion(var PathA, PathB: path_storage; FillRule: TFloriaPathFillRule = fpfrNonZero): path_storage; overload;
-  function PathDifference(var PathA, PathB: path_storage; FillRule: TFloriaPathFillRule = fpfrNonZero): path_storage; overload;
-  function PathIntersect(var PathA, PathB: path_storage; FillRule: TFloriaPathFillRule = fpfrNonZero): path_storage; overload;
-  function PathXor(var PathA, PathB: path_storage; FillRule: TFloriaPathFillRule = fpfrNonZero): path_storage; overload;
 
 implementation
 
@@ -698,72 +680,6 @@ begin
   FPaths := Copy(APaths);
 end;
 
-procedure TFloriaPath.ExportToAggPath(var APathStorage: path_storage);
-var
-  I, J: Integer;
-  P: TPathD;
-begin
-  FlushCurrentSubpath();
-  APathStorage.remove_all();
-  for I := 0 to High(FPaths) do
-  begin
-    P := FPaths[I];
-    if Length(P) > 0 then
-    begin
-      APathStorage.move_to(P[0].X, P[0].Y);
-      for J := 1 to High(P) do
-        APathStorage.line_to(P[J].X, P[J].Y);
-      APathStorage.close_polygon();
-    end;
-  end;
-end;
-
-procedure TFloriaPath.ImportFromAggPath(var APathStorage: path_storage);
-var
-  CurveConv: conv_curve;
-  Cmd: unsigned;
-  X, Y: Double;
-begin
-  Clear();
-  CurveConv.Construct(@APathStorage);
-  try
-    CurveConv.approximation_scale_(1.0);
-    CurveConv.rewind(0);
-    Cmd := CurveConv.vertex(@X, @Y);
-    while not is_stop(Cmd) do
-    begin
-      if is_move_to(Cmd) then
-      begin
-        MoveTo(X, Y);
-      end
-      else if is_vertex(Cmd) then
-      begin
-        LineTo(X, Y);
-      end
-      else if is_close(Cmd) then
-      begin
-        Close();
-      end;
-      Cmd := CurveConv.vertex(@X, @Y);
-    end;
-    FlushCurrentSubpath();
-  finally
-    CurveConv.Destruct();
-  end;
-end;
-
-function TFloriaPath.ToAggPath(): path_storage;
-begin
-  Result.Construct();
-  ExportToAggPath(Result);
-end;
-
-class function TFloriaPath.FromAggPath(var APathStorage: path_storage): TFloriaPath;
-begin
-  Result := TFloriaPath.Create();
-  Result.ImportFromAggPath(APathStorage);
-end;
-
 function TFloriaPath.ToSVGString(): string;
 var
   I, J: Integer;
@@ -893,86 +809,6 @@ function PathSimplify(const Path: TFloriaPath; Tolerance: Double = 0.25): TFlori
 begin
   if Path = nil then Exit(TFloriaPath.Create());
   Result := Path.Simplify(Tolerance);
-end;
-
-// ---------------------------------------------------------------------------
-// Direct Operations on AggPas path_storage
-// ---------------------------------------------------------------------------
-
-function PathUnion(var PathA, PathB: path_storage; FillRule: TFloriaPathFillRule = fpfrNonZero): path_storage;
-var
-  Fa, Fb, Fres: TFloriaPath;
-begin
-  Fa := TFloriaPath.FromAggPath(PathA);
-  Fb := TFloriaPath.FromAggPath(PathB);
-  try
-    Fres := Fa.Union(Fb, FillRule);
-    try
-      Result := Fres.ToAggPath();
-    finally
-      Fres.Free();
-    end;
-  finally
-    Fa.Free();
-    Fb.Free();
-  end;
-end;
-
-function PathDifference(var PathA, PathB: path_storage; FillRule: TFloriaPathFillRule = fpfrNonZero): path_storage;
-var
-  Fa, Fb, Fres: TFloriaPath;
-begin
-  Fa := TFloriaPath.FromAggPath(PathA);
-  Fb := TFloriaPath.FromAggPath(PathB);
-  try
-    Fres := Fa.Difference(Fb, FillRule);
-    try
-      Result := Fres.ToAggPath();
-    finally
-      Fres.Free();
-    end;
-  finally
-    Fa.Free();
-    Fb.Free();
-  end;
-end;
-
-function PathIntersect(var PathA, PathB: path_storage; FillRule: TFloriaPathFillRule = fpfrNonZero): path_storage;
-var
-  Fa, Fb, Fres: TFloriaPath;
-begin
-  Fa := TFloriaPath.FromAggPath(PathA);
-  Fb := TFloriaPath.FromAggPath(PathB);
-  try
-    Fres := Fa.Intersect(Fb, FillRule);
-    try
-      Result := Fres.ToAggPath();
-    finally
-      Fres.Free();
-    end;
-  finally
-    Fa.Free();
-    Fb.Free();
-  end;
-end;
-
-function PathXor(var PathA, PathB: path_storage; FillRule: TFloriaPathFillRule = fpfrNonZero): path_storage;
-var
-  Fa, Fb, Fres: TFloriaPath;
-begin
-  Fa := TFloriaPath.FromAggPath(PathA);
-  Fb := TFloriaPath.FromAggPath(PathB);
-  try
-    Fres := Fa.XorOp(Fb, FillRule);
-    try
-      Result := Fres.ToAggPath();
-    finally
-      Fres.Free();
-    end;
-  finally
-    Fa.Free();
-    Fb.Free();
-  end;
 end;
 
 end.

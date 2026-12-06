@@ -28,20 +28,13 @@ of a program, comparable to a recorded test transcript.
 
 ---
 
-## fpGUI / AggPas (external dependency)
+## Historical fpGUI / AggPas removal
 
-`florialib` uses the AggPas fork supplied by **fpGUI** through the
-`fpgui-framework` Pasbuild dependency and fpGUI's
-`extras/aggpas/aggpas.lpk` Lazarus package.
-
-- **fpGUI:** Copyright Graeme Geldenhuys and contributors.
-- **AggPas:** Copyright Milan Marcusinec, Graeme Geldenhuys, and contributors.
-- **License:** fpGUI is distributed under the GNU Lesser General Public License
-  with a static-linking exception. See fpGUI's `license.LGPL2.txt` and
-  `license.ModifiedLGPL.txt` for the exact terms.
-- **Distribution:** AggPas/fpGUI are external dependencies. `florialib` does not
-  vendor or relicense them. Do not add a standalone AggPas package in place of
-  fpGUI's fork.
+Earlier revisions of `florialib` depended on the AggPas fork supplied by
+**fpGUI** (`fpgui-framework` / `extras/aggpas/aggpas.lpk`). That dependency has
+been replaced by first-party MPL-2.0 CPU rendering units (`Floria.Raster.*`,
+`Floria.Font.FreeType`, and `Floria.Canvas.CPU`), and neither `fpgui-framework`
+nor `agg_*` sources remain linked or vendored.
 
 ---
 

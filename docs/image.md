@@ -40,10 +40,10 @@ This architecture supports the migration toward **Blaise** and ensures that `flo
 
 ## 3. Data Structures & Memory Layout
 
-### AggPas & 2D Graphics Compatibility
+### Native Scanline Surface Layout
 `TFloriaImage` stores pixel data natively in **32-bit BGRA format** (little-endian: Blue at byte 0, Green at byte 1, Red at byte 2, Alpha at byte 3):
 - Matches `XCB_RENDER_PICT_FORMAT_ARGB32` in little-endian order.
-- Direct zero-copy compatibility with AggPas (`pixfmt_bgra32`, `rendering_buffer.attach(PixelBuffer, Width, Height, Stride)`).
+- Direct zero-copy compatibility with `TFloriaRasterBuffer` (`Floria.Canvas.CPU` / `Floria.Raster.Scanline`).
 - Direct zero-copy compatibility with Cairo (`CAIRO_FORMAT_ARGB32`).
 
 ### Color Records

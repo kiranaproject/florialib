@@ -21,12 +21,14 @@ its own layer, but should not depend on a higher layer.
 | Retained scene: display lists, clip chains, spatial index     |
 | Floria.DisplayList.*                                          |
 +---------------------------------------------------------------+
-| Rendering: Canvas base, AggPas canvas, blend/filter, paths    |
-| Floria.Canvas, Floria.Canvas.Agg, Floria.Canvas.Blend,        |
-| Floria.Canvas.Filter, Floria.Path.*, Floria.SVG.Rasterizer    |
+| Rendering: Canvas base, CPU canvas, rasterizer, blend/filter  |
+| Floria.Canvas, Floria.Canvas.CPU, Floria.Raster.*,            |
+| Floria.Canvas.Blend, Floria.Canvas.Filter, Floria.Path.*,     |
+| Floria.SVG.Rasterizer                                         |
 +---------------------------------------------------------------+
 | Typography: fonts, shaping, bidi, paragraph layout            |
-| Floria.Font, Floria.Text.*, Floria.Unicode.BiDi               |
+| Floria.Font.FreeType, Floria.Font, Floria.Text.*,             |
+| Floria.Unicode.BiDi                                           |
 +---------------------------------------------------------------+
 | Document/style: CSS, XML, HTML, SVG DOM                       |
 | Floria.CSS.*, Floria.XML.*, Floria.HTML.*, Floria.SVG.*       |
@@ -39,15 +41,15 @@ its own layer, but should not depend on a higher layer.
 
 The dashed boundary is intentional: `Floria.Canvas` currently references
 `Floria.SVG.DOM` for its SVG helper methods, and `Floria.SVG.Rasterizer` accepts
-`TFloriaCanvasAgg`. That is a known implementation cycle to remove in a later
-phase by introducing a canvas-agnostic path/text painter interface.
+`TFloriaCanvas` (dispatching `TFloriaCanvasCPU`).
 
 ---
 
 ## 2. Dependency rules
 
-1. **Foundation units must stay small and portable.** `Floria.Image.Core` uses
-   AggPas pixel formats, but the codecs (`Floria.Image.BMP/PNG/JPEG`) remain
+1. **Foundation units must stay small and portable.** `Floria.Image.Core`
+   implements native 32-bit BGRA scanline buffers (`TFloriaImage`,
+   `TFloriaRasterBuffer`), and the codecs (`Floria.Image.BMP/PNG/JPEG`) remain
    pure Pascal and must not depend on canvas or window-system units.
 2. **Style and text units must not depend on a concrete canvas.** CSS, XML,
    HTML, SVG DOM, BiDi, HarfBuzz, and paragraph layout should be testable
@@ -66,15 +68,12 @@ compatibility.
 
 ---
 
-## 3. AggPas and fpGUI
+## 3. External package policy
 
-AggPas is supplied by **fpGUI's `extras/aggpas` fork** (Lazarus package name
-`aggpas`). Pasbuild gets it transitively from the `fpgui-framework` dependency.
-
-- Do **not** add a standalone AggPas dependency.
-- Do **not** maintain or port AggPas inside `florialib`.
-- The Lazarus package requires fpGUI's `extras/aggpas/aggpas.lpk`; verify that
-  Lazarus is not loading a discarded prototype package with the same name.
+`florialib` has zero external Pascal package dependencies (`fpgui-framework` and
+AggPas have been replaced by first-party `Floria.Raster.*`, `Floria.Font.FreeType`,
+and `Floria.Canvas.CPU` units). System C libraries (`libfreetype`, `libharfbuzz`,
+`libxcb`, `libEGL`, `libGLESv2`) are bound dynamically or via generated thin leaves.
 
 ---
 

@@ -8,7 +8,8 @@ interface
 uses
   Classes, SysUtils, Math,
   Floria.Image.Core,
-  Floria.Canvas.Agg,
+  Floria.Canvas,
+  Floria.Canvas.CPU,
   Floria.Geometry,
   Floria.DisplayList;
 
@@ -119,10 +120,10 @@ type
     procedure PrepareViewport(const AViewport: TRectD);
 
     // Blitting & Rendering
-    procedure RenderViewport(ACanvas: TFloriaCanvasAgg; const AViewport: TRectD;
+    procedure RenderViewport(ACanvas: TFloriaCanvas; const AViewport: TRectD;
                              const ADestPoint: TPointD); overload;
-    procedure RenderViewport(ACanvas: TFloriaCanvasAgg; const AViewport: TRectD); overload;
-    procedure RenderScroll(ACanvas: TFloriaCanvasAgg; const AViewport: TRectD;
+    procedure RenderViewport(ACanvas: TFloriaCanvas; const AViewport: TRectD); overload;
+    procedure RenderScroll(ACanvas: TFloriaCanvas; const AViewport: TRectD;
                            ADestX, ADestY: Double);
 
     // Tile Inspection
@@ -377,7 +378,7 @@ end;
 procedure TFloriaTileCache.RasterizeTile(ATile: TFloriaPictureTile);
 var
   PixelW, PixelH: Integer;
-  TileCanvas: TFloriaCanvasAgg;
+  TileCanvas: TFloriaCanvasCPU;
   TransMatrix: TFloriaMatrix2D;
   ClearCol: TBgraPixel;
 begin
@@ -397,7 +398,7 @@ begin
 
   ATile.Surface.Clear(ClearCol.R, ClearCol.G, ClearCol.B, ClearCol.A);
 
-  TileCanvas := TFloriaCanvasAgg.Create(ATile.Surface);
+  TileCanvas := TFloriaCanvasCPU.Create(ATile.Surface);
   try
     // World coordinates are shifted to tile local space: (-WorldRect.Left, -WorldRect.Top)
     // and scaled by FScaleFactor:
@@ -505,7 +506,7 @@ begin
   EnforceBudget();
 end;
 
-procedure TFloriaTileCache.RenderViewport(ACanvas: TFloriaCanvasAgg; const AViewport: TRectD;
+procedure TFloriaTileCache.RenderViewport(ACanvas: TFloriaCanvas; const AViewport: TRectD;
                                          const ADestPoint: TPointD);
 var
   VisibleTiles: TFloriaPictureTileArray;
@@ -541,12 +542,12 @@ begin
   end;
 end;
 
-procedure TFloriaTileCache.RenderViewport(ACanvas: TFloriaCanvasAgg; const AViewport: TRectD);
+procedure TFloriaTileCache.RenderViewport(ACanvas: TFloriaCanvas; const AViewport: TRectD);
 begin
   RenderViewport(ACanvas, AViewport, PointD(AViewport.Left, AViewport.Top));
 end;
 
-procedure TFloriaTileCache.RenderScroll(ACanvas: TFloriaCanvasAgg; const AViewport: TRectD;
+procedure TFloriaTileCache.RenderScroll(ACanvas: TFloriaCanvas; const AViewport: TRectD;
                                        ADestX, ADestY: Double);
 begin
   RenderViewport(ACanvas, AViewport, PointD(ADestX, ADestY));

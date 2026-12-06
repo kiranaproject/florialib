@@ -38,7 +38,6 @@ From the repository root:
 mkdir -p target/tools
 fpc -Fu"$PWD/target/units" \
     -Fu"$PWD/src/test/pascal" \
-    -Fu"$HOME/.pasbuild/repository/fpgui-framework/2.2.0-SNAPSHOT/x86_64-linux-3.2.3/units" \
     -FEtarget/tools -o"$PWD/target/tools/pathgolden" \
     tools/pathgolden/pathgolden.pas
 

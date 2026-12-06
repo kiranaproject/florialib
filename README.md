@@ -190,8 +190,7 @@ A complete Pascal binding suite for XCB with **zero dependencies on legacy Xlib*
 ### Requirements
 
 - **Free Pascal**: FPC 3.2.0+ (recommended: FPC 3.2.3+).
-- **Pasbuild**: Free Pascal build tool.
-- **Pasbuild dependency**: `fpgui-framework:2.2.0-SNAPSHOT`. fpGUI supplies the AggPas units used by the canvas, image, and font subsystems. AggPas is **not** a standalone dependency; do not add a separate AggPas package.
+- **Pasbuild**: Free Pascal build tool (zero external Pascal package dependencies).
 - **System Libraries**: `libxcb`, `libxcb-composite`, `libxcb-damage`, `libxcb-randr`, `libxcb-render`, `libxcb-shape`, `libxcb-shm`, `libxcb-xfixes`, `libxcb-cursor`, `libxcb-keysyms`, `libxcb-icccm`, `libxcb-ewmh`, `libxcb-xinerama`, `libfreetype`, `libharfbuzz` (optional at runtime), `libEGL`, `libGLESv2` (optional at runtime for GPU acceleration).
 
 ### Build Commands
@@ -214,9 +213,7 @@ The `pic` profile adds `-Cg` (Position-Independent Code). Use it for both testin
 
 ### Lazarus Package
 
-Open [`src/main/pascal/florialib.lpk`](src/main/pascal/florialib.lpk) in Lazarus to compile and use `florialib` as a runtime package within Lazarus projects.
-
-The package requires fpGUI's `extras/aggpas/aggpas.lpk` (package name `aggpas`). Do not point it at a standalone AggPas port. Lazarus unit output is written to `target/lazarus/`.
+Open [`src/main/pascal/florialib.lpk`](src/main/pascal/florialib.lpk) in Lazarus to compile and use `florialib` as a runtime package within Lazarus projects. Lazarus unit output is written to `target/lazarus/`.
 
 ---
 

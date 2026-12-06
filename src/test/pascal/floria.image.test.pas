@@ -89,6 +89,7 @@ procedure TFloriaImageTest.TestImageAllocationAndClear();
 var
   Img: TFloriaImage;
   Pix: TBgraPixel;
+  RBuf: TFloriaRasterBuffer;
 begin
   Img := TFloriaImage.Create(100, 50, fpfBGRA32);
   try
@@ -114,9 +115,12 @@ begin
     AssertNotNull('Scanline 49', Img.Scanline[49]);
     AssertNull('Scanline 50 out of bounds', Img.Scanline[50]);
 
-    // AggPas buffer check
-    AssertNotNull('Rendering buffer pointer', Img.RenderingBufPtr());
-    AssertNotNull('Pixel format pointer', Img.PixFormatPtr());
+    // Native raster buffer view check
+    RBuf.AttachImage(Img);
+    AssertTrue('Raster buffer valid', RBuf.IsValid());
+    AssertEquals('Raster buffer width', 100, RBuf.Width);
+    AssertEquals('Raster buffer height', 50, RBuf.Height);
+    AssertNotNull('Raster buffer scanline 0', RBuf.Scanline(0));
   finally
     Img.Free();
   end;

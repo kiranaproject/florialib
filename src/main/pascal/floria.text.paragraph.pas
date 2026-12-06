@@ -28,18 +28,11 @@ interface
 
 uses
   SysUtils, Classes, Math,
-  agg_basics,
-  agg_color,
-  agg_path_storage,
-  agg_conv_stroke,
-  agg_scanline_u,
-  agg_renderer_scanline,
-  agg_font_cache_manager,
   Floria.Image.Core,
   Floria.Font,
   Floria.Unicode.BiDi,
   Floria.Text.HarfBuzz,
-  Floria.Canvas.Agg,
+  Floria.Canvas,
   Floria.Geometry;
 
 type
@@ -259,7 +252,7 @@ type
     procedure Layout(AConstraintWidth: Double);
 
     // Painting
-    procedure Paint(Canvas: TFloriaCanvasAgg; const X, Y: Double);
+    procedure Paint(Canvas: TFloriaCanvas; const X, Y: Double);
 
     // Metrics & Geometry
     function GetLineCount(): Integer;
@@ -1123,7 +1116,7 @@ begin
   DoLayout(AConstraintWidth);
 end;
 
-procedure TFloriaParagraph.Paint(Canvas: TFloriaCanvasAgg; const X, Y: Double);
+procedure TFloriaParagraph.Paint(Canvas: TFloriaCanvas; const X, Y: Double);
 var
   LineIdx, FragIdx: Integer;
   Line: TFloriaLayoutLine;

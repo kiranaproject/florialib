@@ -137,20 +137,20 @@ def check_tracked_artifacts() -> None:
 
 
 def check_dependency_docs() -> None:
+    project_xml = (ROOT / "project.xml").read_text(encoding="utf-8", errors="replace")
+    if "fpgui-framework" in project_xml.lower():
+        fail("project.xml still declares fpgui-framework dependency")
+
+    agg_re = re.compile(r"\bagg_[a-z0-9_]+\b", re.IGNORECASE)
+    for rel_dir in ("src/main/pascal", "src/test/pascal", "tools"):
+        for path in sorted((ROOT / rel_dir).rglob("*.pas")):
+            text = path.read_text(encoding="utf-8", errors="replace")
+            if agg_re.search(text):
+                fail(f"{path.relative_to(ROOT)}: still references agg_* unit")
+
     gemini = (ROOT / "GEMINI.md").read_text(encoding="utf-8", errors="replace")
-    roadmap = (ROOT / "roadmap.md").read_text(encoding="utf-8", errors="replace")
-
-    for text, source in ((gemini, "GEMINI.md"), (roadmap, "roadmap.md")):
-        lowered = text.lower()
-        if "fpgui-framework is not used" in lowered:
-            fail(f"{source}: falsely claims fpgui-framework is unused")
-        if "decoupled from legacy frameworks" in lowered or "decoupled from fpgui" in lowered:
-            fail(f"{source}: falsely claims AggPas is decoupled from fpGUI")
-        if "aggpas:2.4.0-snapshot" in lowered:
-            fail(f"{source}: still declares the discarded standalone AggPas dependency")
-
-    if "fpgui-framework" not in gemini.lower():
-        fail("GEMINI.md must document fpgui-framework as the intended dependency")
+    if "is not used" not in gemini.lower():
+        fail("GEMINI.md must document that fpgui-framework is not used")
 
 
 def main() -> int:

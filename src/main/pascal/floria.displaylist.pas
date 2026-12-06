@@ -7,12 +7,12 @@ interface
 
 uses
   Classes, SysUtils, Math,
-  agg_basics, agg_color, agg_trans_affine, agg_path_storage,
   Floria.Image.Core,
   Floria.Font,
+  Floria.Canvas,
   Floria.Canvas.Blend,
   Floria.Canvas.Filter,
-  Floria.Canvas.Agg,
+  Floria.Canvas.CPU,
   Floria.SVG.Types,
   Floria.SVG.DOM,
   Floria.Geometry,
@@ -259,9 +259,9 @@ type
     destructor Destroy(); override;
 
     function Clone(): TFloriaPicture;
-    procedure Playback(ACanvas: TFloriaCanvasAgg); overload;
-    procedure Playback(ACanvas: TFloriaCanvasAgg; const AClipBounds: TRectD); overload;
-    procedure Playback(ACanvas: TFloriaCanvasAgg; const AClipBounds: TRectD; const AInitialMatrix: TFloriaMatrix2D); overload;
+    procedure Playback(ACanvas: TFloriaCanvas); overload;
+    procedure Playback(ACanvas: TFloriaCanvas; const AClipBounds: TRectD); overload;
+    procedure Playback(ACanvas: TFloriaCanvas; const AClipBounds: TRectD; const AInitialMatrix: TFloriaMatrix2D); overload;
     procedure Playback(AReceiver: IFloriaDisplayListReceiver); overload;
     procedure Playback(AReceiver: IFloriaDisplayListReceiver; const AInitialMatrix: TFloriaMatrix2D;
       AInitialAlpha: Double = 1.0); overload;
@@ -706,17 +706,17 @@ begin
   Result := TFloriaPicture.Create(FWidth, FHeight, FCullRect, ClonedOps, FOpCount);
 end;
 
-procedure TFloriaPicture.Playback(ACanvas: TFloriaCanvasAgg);
+procedure TFloriaPicture.Playback(ACanvas: TFloriaCanvas);
 begin
   Playback(ACanvas, RectD(-1e9, -1e9, 1e9, 1e9), TFloriaMatrix2D.Identity());
 end;
 
-procedure TFloriaPicture.Playback(ACanvas: TFloriaCanvasAgg; const AClipBounds: TRectD);
+procedure TFloriaPicture.Playback(ACanvas: TFloriaCanvas; const AClipBounds: TRectD);
 begin
   Playback(ACanvas, AClipBounds, TFloriaMatrix2D.Identity());
 end;
 
-procedure TFloriaPicture.Playback(ACanvas: TFloriaCanvasAgg; const AClipBounds: TRectD; const AInitialMatrix: TFloriaMatrix2D);
+procedure TFloriaPicture.Playback(ACanvas: TFloriaCanvas; const AClipBounds: TRectD; const AInitialMatrix: TFloriaMatrix2D);
 var
   I, K: Integer;
   CurOp: TFloriaDisplayOp;
@@ -727,8 +727,7 @@ var
   MatrixStack: array of TFloriaMatrix2D;
   MatrixDepth: Integer;
   CurMatrix: TFloriaMatrix2D;
-  AggPath: path_storage;
-  AggStyle: TSVGStyleRecord;
+  PathStyle: TSVGStyleRecord;
   IsDrawOp: Boolean;
   TotalW, TotalH: Integer;
   RowY, ColX: Integer;
@@ -904,48 +903,42 @@ begin
 
       dopDrawPath:
       begin
-        if Assigned(CurOp.Path) and not CurOp.Path.IsEmpty then
+        if Assigned(CurOp.Path) and not CurOp.Path.IsEmpty and (ACanvas is TFloriaCanvasCPU) then
         begin
-          AggPath.Construct();
-          try
-            CurOp.Path.ExportToAggPath(AggPath);
-            FillChar(AggStyle, SizeOf(AggStyle), 0);
-            if CurOp.HasFill then
-            begin
-              AggStyle.Fill.Kind := pkColor;
-              AggStyle.Fill.Color.R := CurOp.FillColor.R;
-              AggStyle.Fill.Color.G := CurOp.FillColor.G;
-              AggStyle.Fill.Color.B := CurOp.FillColor.B;
-              AggStyle.Fill.Color.A := CurOp.FillColor.A;
-              AggStyle.FillOpacity := CurOp.FillColor.A / 255.0;
-              if CurOp.FillRule = frEvenOdd then
-                AggStyle.FillRule := sfrEvenOdd
-              else
-                AggStyle.FillRule := sfrNonZero;
-            end
+          FillChar(PathStyle, SizeOf(PathStyle), 0);
+          if CurOp.HasFill then
+          begin
+            PathStyle.Fill.Kind := pkColor;
+            PathStyle.Fill.Color.R := CurOp.FillColor.R;
+            PathStyle.Fill.Color.G := CurOp.FillColor.G;
+            PathStyle.Fill.Color.B := CurOp.FillColor.B;
+            PathStyle.Fill.Color.A := CurOp.FillColor.A;
+            PathStyle.FillOpacity := CurOp.FillColor.A / 255.0;
+            if CurOp.FillRule = frEvenOdd then
+              PathStyle.FillRule := sfrEvenOdd
             else
-              AggStyle.Fill.Kind := pkNone;
+              PathStyle.FillRule := sfrNonZero;
+          end
+          else
+            PathStyle.Fill.Kind := pkNone;
 
-            if CurOp.HasStroke and (CurOp.StrokeWidth > 0.0) then
-            begin
-              AggStyle.Stroke.Kind := pkColor;
-              AggStyle.Stroke.Color.R := CurOp.StrokeColor.R;
-              AggStyle.Stroke.Color.G := CurOp.StrokeColor.G;
-              AggStyle.Stroke.Color.B := CurOp.StrokeColor.B;
-              AggStyle.Stroke.Color.A := CurOp.StrokeColor.A;
-              AggStyle.StrokeWidth := CurOp.StrokeWidth;
-              AggStyle.StrokeOpacity := CurOp.StrokeColor.A / 255.0;
-              AggStyle.StrokeLineCap := slcRound;
-              AggStyle.StrokeLineJoin := sljRound;
-              AggStyle.StrokeMiterLimit := 4.0;
-            end
-            else
-              AggStyle.Stroke.Kind := pkNone;
+          if CurOp.HasStroke and (CurOp.StrokeWidth > 0.0) then
+          begin
+            PathStyle.Stroke.Kind := pkColor;
+            PathStyle.Stroke.Color.R := CurOp.StrokeColor.R;
+            PathStyle.Stroke.Color.G := CurOp.StrokeColor.G;
+            PathStyle.Stroke.Color.B := CurOp.StrokeColor.B;
+            PathStyle.Stroke.Color.A := CurOp.StrokeColor.A;
+            PathStyle.StrokeWidth := CurOp.StrokeWidth;
+            PathStyle.StrokeOpacity := CurOp.StrokeColor.A / 255.0;
+            PathStyle.StrokeLineCap := slcRound;
+            PathStyle.StrokeLineJoin := sljRound;
+            PathStyle.StrokeMiterLimit := 4.0;
+          end
+          else
+            PathStyle.Stroke.Kind := pkNone;
 
-            ACanvas.RenderPath(AggPath, AggStyle);
-          finally
-            AggPath.Destruct();
-          end;
+          TFloriaCanvasCPU(ACanvas).RenderFloriaPath(CurOp.Path, PathStyle);
         end;
       end;
 

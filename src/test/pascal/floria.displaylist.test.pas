@@ -8,7 +8,7 @@ uses
   Classes, SysUtils, Math, fpcunit, testregistry,
   Floria.Image.Core,
   Floria.Font,
-  Floria.Canvas.Agg,
+  Floria.Canvas.CPU,
   Floria.Canvas.Blend,
   Floria.Canvas.Filter,
   Floria.Geometry,
@@ -396,14 +396,14 @@ end;
 procedure TFloriaDisplayListTest.TestCanvasPlaybackBasic();
 var
   Img: TFloriaImage;
-  Canvas: TFloriaCanvasAgg;
+  Canvas: TFloriaCanvasCPU;
   Recorder: TFloriaPictureRecorder;
   Picture: TFloriaPicture;
   Pix: TBgraPixel;
 begin
   Img := TFloriaImage.Create(100, 100);
   try
-    Canvas := TFloriaCanvasAgg.Create(Img);
+    Canvas := TFloriaCanvasCPU.Create(Img);
     try
       Canvas.Clear(1.0, 1.0, 1.0); // White background
 
@@ -446,14 +446,14 @@ end;
 procedure TFloriaDisplayListTest.TestCanvasPlaybackRoundedRect();
 var
   Img: TFloriaImage;
-  Canvas: TFloriaCanvasAgg;
+  Canvas: TFloriaCanvasCPU;
   Recorder: TFloriaPictureRecorder;
   Picture: TFloriaPicture;
   Pix: TBgraPixel;
 begin
   Img := TFloriaImage.Create(100, 100);
   try
-    Canvas := TFloriaCanvasAgg.Create(Img);
+    Canvas := TFloriaCanvasCPU.Create(Img);
     try
       Canvas.Clear(1.0, 1.0, 1.0);
 
@@ -484,14 +484,14 @@ end;
 procedure TFloriaDisplayListTest.TestCanvasPlaybackWithTransforms();
 var
   Img: TFloriaImage;
-  Canvas: TFloriaCanvasAgg;
+  Canvas: TFloriaCanvasCPU;
   Recorder: TFloriaPictureRecorder;
   Picture: TFloriaPicture;
   Pix: TBgraPixel;
 begin
   Img := TFloriaImage.Create(100, 100);
   try
-    Canvas := TFloriaCanvasAgg.Create(Img);
+    Canvas := TFloriaCanvasCPU.Create(Img);
     try
       Canvas.Clear(0.0, 0.0, 0.0); // Black
 
@@ -533,14 +533,14 @@ end;
 procedure TFloriaDisplayListTest.TestCanvasPlaybackSpatialCulling();
 var
   Img: TFloriaImage;
-  Canvas: TFloriaCanvasAgg;
+  Canvas: TFloriaCanvasCPU;
   Recorder: TFloriaPictureRecorder;
   Picture: TFloriaPicture;
   Pix: TBgraPixel;
 begin
   Img := TFloriaImage.Create(100, 100);
   try
-    Canvas := TFloriaCanvasAgg.Create(Img);
+    Canvas := TFloriaCanvasCPU.Create(Img);
     try
       Canvas.Clear(0.0, 0.0, 0.0);
 
@@ -583,11 +583,11 @@ var
   Recorder: TFloriaPictureRecorder;
   Picture: TFloriaPicture;
   Img: TFloriaImage;
-  Canvas: TFloriaCanvasAgg;
+  Canvas: TFloriaCanvasCPU;
 begin
   Img := TFloriaImage.Create(50, 50);
   try
-    Canvas := TFloriaCanvasAgg.Create(Img);
+    Canvas := TFloriaCanvasCPU.Create(Img);
     try
       Recorder := TFloriaPictureRecorder.Create();
       try
@@ -619,14 +619,14 @@ end;
 procedure TFloriaDisplayListTest.TestClipRectPlayback();
 var
   Img: TFloriaImage;
-  Canvas: TFloriaCanvasAgg;
+  Canvas: TFloriaCanvasCPU;
   Recorder: TFloriaPictureRecorder;
   Picture: TFloriaPicture;
   Pix: TBgraPixel;
 begin
   Img := TFloriaImage.Create(100, 100);
   try
-    Canvas := TFloriaCanvasAgg.Create(Img);
+    Canvas := TFloriaCanvasCPU.Create(Img);
     try
       Canvas.Clear(0.0, 0.0, 0.0);
 
@@ -666,14 +666,14 @@ end;
 procedure TFloriaDisplayListTest.TestNestedPicturePlayback();
 var
   Img: TFloriaImage;
-  Canvas: TFloriaCanvasAgg;
+  Canvas: TFloriaCanvasCPU;
   SubRec, ParentRec: TFloriaPictureRecorder;
   SubPic, ParentPic: TFloriaPicture;
   Pix: TBgraPixel;
 begin
   Img := TFloriaImage.Create(100, 100);
   try
-    Canvas := TFloriaCanvasAgg.Create(Img);
+    Canvas := TFloriaCanvasCPU.Create(Img);
     try
       Canvas.Clear(0.0, 0.0, 0.0);
 
@@ -728,11 +728,11 @@ var
   Recorder: TFloriaPictureRecorder;
   Picture: TFloriaPicture;
   Img: TFloriaImage;
-  Canvas: TFloriaCanvasAgg;
+  Canvas: TFloriaCanvasCPU;
 begin
   Img := TFloriaImage.Create(80, 80);
   try
-    Canvas := TFloriaCanvasAgg.Create(Img);
+    Canvas := TFloriaCanvasCPU.Create(Img);
     try
       Canvas.Clear(1.0, 1.0, 1.0);
 

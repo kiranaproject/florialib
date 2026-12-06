@@ -174,6 +174,10 @@
         <UnitName Value="Floria.Image.Blur"/>
       </Item>
       <Item>
+        <Filename Value="floria.font.freetype.pas"/>
+        <UnitName Value="Floria.Font.FreeType"/>
+      </Item>
+      <Item>
         <Filename Value="floria.font.pas"/>
         <UnitName Value="Floria.Font"/>
       </Item>
@@ -182,8 +186,36 @@
         <UnitName Value="Floria.Canvas"/>
       </Item>
       <Item>
-        <Filename Value="floria.canvas.agg.pas"/>
-        <UnitName Value="Floria.Canvas.Agg"/>
+        <Filename Value="floria.canvas.cpu.pas"/>
+        <UnitName Value="Floria.Canvas.CPU"/>
+      </Item>
+      <Item>
+        <Filename Value="floria.raster.types.pas"/>
+        <UnitName Value="Floria.Raster.Types"/>
+      </Item>
+      <Item>
+        <Filename Value="floria.raster.cells.pas"/>
+        <UnitName Value="Floria.Raster.Cells"/>
+      </Item>
+      <Item>
+        <Filename Value="floria.raster.scanline.pas"/>
+        <UnitName Value="Floria.Raster.Scanline"/>
+      </Item>
+      <Item>
+        <Filename Value="floria.raster.path.pas"/>
+        <UnitName Value="Floria.Raster.Path"/>
+      </Item>
+      <Item>
+        <Filename Value="floria.raster.stroke.pas"/>
+        <UnitName Value="Floria.Raster.Stroke"/>
+      </Item>
+      <Item>
+        <Filename Value="floria.raster.gradient.pas"/>
+        <UnitName Value="Floria.Raster.Gradient"/>
+      </Item>
+      <Item>
+        <Filename Value="floria.raster.span.pas"/>
+        <UnitName Value="Floria.Raster.Span"/>
       </Item>
       <Item>
         <Filename Value="floria.canvas.filter.pas"/>
@@ -335,11 +367,6 @@
       </Item>
     </Files>
     <RequiredPkgs>
-      <!-- aggpas is fpGUI's extras/aggpas fork (package name "aggpas").
-           Do not replace this with a standalone AggPas port. -->
-      <Item>
-        <PackageName Value="aggpas"/>
-      </Item>
       <Item>
         <PackageName Value="FCL"/>
       </Item>

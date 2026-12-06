@@ -1,21 +1,21 @@
-# Floria.Canvas.Agg & 2D Graphics Subsystem
+# Floria.Canvas.CPU and 2D Graphics Subsystem
 
-## 1. Overview & Architecture
+## 1. Overview and Architecture
 
-`Floria.Canvas.Agg` is a high-performance, 2D vector and raster graphics canvas built on top of **AggPas** (Anti-Grain Geometry for Pascal) and integrated natively with `florialib`'s core units:
-- **`Floria.Canvas.Agg`**: 2D anti-aliased canvas rendering to 32-bit BGRA raster buffers (`TFloriaImage`).
+`Floria.Canvas.CPU` is a pure Object Pascal 2D vector and raster graphics canvas built on top of **`Floria.Raster.*`** (scanline cell rasterization, direct stroking, gradients, bilinear image sampling) and integrated natively with `florialib`'s core units:
+- **`Floria.Canvas.CPU`**: 2D anti-aliased canvas rendering to 32-bit BGRA raster buffers (`TFloriaImage` / `TFloriaRasterBuffer`).
 - **`Floria.Image.Blur`**: Multi-pass downsampled box blur with bilinear reconstruction and rounded corner masking.
-- **`Floria.Font`**: FreeType font engine and cache manager with DPI scaling, stem darkening, and fallback chaining.
-- **`Floria.SVG.Rasterizer`**: Vector rasterizer that maps `TSVGDocument` and `TSVGElement` scenes directly onto `Floria.Canvas.Agg`.
+- **`Floria.Font.FreeType` & `Floria.Font`**: Dynamic `libfreetype.so.6` font engine and glyph cache with DPI scaling, stem darkening, and fallback chaining.
+- **`Floria.SVG.Rasterizer`**: Vector rasterizer that maps `TSVGDocument` and `TSVGElement` scenes directly onto `Floria.Canvas.CPU`.
 
 ```
                         ┌─────────────────────────────────┐
                         │      TFloriaImage (BGRA32)      │
                         └───────────────┬─────────────────┘
-                                        │ PixFormatPtr / Buffer
+                                        │ TFloriaRasterBuffer
                                         ▼
                         ┌─────────────────────────────────┐
-                        │        TFloriaCanvasAgg         │
+                        │        TFloriaCanvasCPU         │
                         └───────┬─────────────────┬───────┘
                                 │                 │
             ┌───────────────────┴───┐         ┌───┴────────────────────┐
@@ -38,15 +38,15 @@
 
 ```pascal
 uses
-  Floria.Image.Core, Floria.Canvas.Agg;
+  Floria.Image.Core, Floria.Canvas.CPU;
 
 var
   Img: TFloriaImage;
-  Canvas: TFloriaCanvasAgg;
+  Canvas: TFloriaCanvasCPU;
 begin
   Img := TFloriaImage.Create(800, 600);
   try
-    Canvas := TFloriaCanvasAgg.Create(Img);
+    Canvas := TFloriaCanvasCPU.Create(Img);
     try
       // Clear with RGB [0..1]
       Canvas.Clear(0.15, 0.15, 0.18);
@@ -242,6 +242,6 @@ during migration.
 - SVG rendering uses a CPU fallback: `DrawSVG`/`DrawSVGScaled`/`DrawSVGFile`/`DrawSVGString` rasterize the document through `TFloriaSVGRenderer` and upload it as a texture.
 
 Current GPU limitations (documented so callers are not surprised):
-- Paragraph playback (`OnDrawParagraph`) raises `EFloriaNotSupported`; use `TFloriaCanvasAgg` or draw paragraph runs as text operations.
+- Paragraph playback (`OnDrawParagraph`) raises `EFloriaNotSupported`; use `TFloriaCanvasCPU` or draw paragraph runs as text operations.
 - Layer compositing (`SaveLayer`/`RestoreLayer`) raises `EFloriaNotSupported` until the offscreen FBO path is implemented.
 - Arbitrary affine rotation of rounded rectangles and glyph quads is approximated by transforming their bounding rectangles; translation and scaling are exact.

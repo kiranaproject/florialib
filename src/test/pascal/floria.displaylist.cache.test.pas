@@ -7,7 +7,7 @@ interface
 uses
   Classes, SysUtils, Math, fpcunit, testregistry,
   Floria.Image.Core,
-  Floria.Canvas.Agg,
+  Floria.Canvas.CPU,
   Floria.Geometry,
   Floria.DisplayList,
   Floria.DisplayList.Cache;
@@ -274,7 +274,7 @@ var
   Pic: TFloriaPicture;
   Cache: TFloriaTileCache;
   TargetImg: TFloriaImage;
-  Canvas: TFloriaCanvasAgg;
+  Canvas: TFloriaCanvasCPU;
 begin
   Recorder := TFloriaPictureRecorder.Create();
   try
@@ -287,7 +287,7 @@ begin
   end;
 
   TargetImg := TFloriaImage.Create(200, 200);
-  Canvas := TFloriaCanvasAgg.Create(TargetImg);
+  Canvas := TFloriaCanvasCPU.Create(TargetImg);
   Cache := TFloriaTileCache.Create(Pic, True, 256, 1.0);
   try
     // Render viewport onto target canvas

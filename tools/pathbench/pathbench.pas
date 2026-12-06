@@ -27,7 +27,6 @@ program PathBench;
 // Build and run (from the repository root):
 //
 //   fpc -Fu"$PWD/target/units" \
-//       -Fu"$HOME/.pasbuild/repository/fpgui-framework/2.2.0-SNAPSHOT/x86_64-linux-3.2.3/units" \
 //       -FEtarget/tools -O2 -o"$PWD/target/tools/pathbench" \
 //       tools/pathbench/pathbench.pas
 //   ./target/tools/pathbench

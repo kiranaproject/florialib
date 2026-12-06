@@ -21,7 +21,7 @@ uses
   Floria.XCB.XFixes,
   Floria.Image.Core,
   Floria.Image.Blur,
-  Floria.Canvas.Agg;
+  Floria.Canvas.CPU;
 
 type
   // Forward declarations
@@ -187,9 +187,9 @@ type
   end;
 
   // Scene paint notification delegate
-  TXCBCompositorPaintEvent = procedure(ASender: TObject; ACanvas: TFloriaCanvasAgg; const ASceneRect: TXCBRect) of object;
+  TXCBCompositorPaintEvent = procedure(ASender: TObject; ACanvas: TFloriaCanvasCPU; const ASceneRect: TXCBRect) of object;
   // Window overlay paint notification delegate (invoked on top of window surfaces within rounded clip)
-  TXCBWindowOverlayPaintEvent = procedure(ASender: TObject; AWindow: TXCBCompositedWindow; ACanvas: TFloriaCanvasAgg; const ARect: TXCBRect) of object;
+  TXCBWindowOverlayPaintEvent = procedure(ASender: TObject; AWindow: TXCBCompositedWindow; ACanvas: TFloriaCanvasCPU; const ARect: TXCBRect) of object;
 
   // Diagnostics sink. Wired by the shell so compositor-level problems (failed
   // redirections, surfaces that could not be fetched) are visible instead of
@@ -245,7 +245,7 @@ type
     FScreenHeight          : Integer;
     FWindows               : TObjectList;
     FSceneImage            : TFloriaImage;
-    FSceneCanvas           : TFloriaCanvasAgg;
+    FSceneCanvas           : TFloriaCanvasCPU;
     FWallpaper             : TFloriaImage;
     FBgR                   : Byte;
     FBgG                   : Byte;
@@ -346,7 +346,7 @@ type
     property ScreenHeight   : Integer                 read FScreenHeight write FScreenHeight;
     property Windows        : TObjectList             read FWindows;
     property SceneImage     : TFloriaImage            read FSceneImage;
-    property SceneCanvas    : TFloriaCanvasAgg        read FSceneCanvas;
+    property SceneCanvas    : TFloriaCanvasCPU        read FSceneCanvas;
     property Wallpaper      : TFloriaImage            read FWallpaper;
 
     property OnBeforeRender : TXCBCompositorPaintEvent read FOnBeforeRender write FOnBeforeRender;
@@ -802,7 +802,7 @@ var
   need: Boolean;
   w, h, rad, offY, blur, margin: Integer;
   opa: Single;
-  shadowCanvas: TFloriaCanvasAgg;
+  shadowCanvas: TFloriaCanvasCPU;
 begin
   Result := False;
   if not FShadowConfig.Enabled then Exit;
@@ -834,7 +834,7 @@ begin
 
     FShadowImage := TFloriaImage.Create(w + margin * 2, h + margin * 2);
     FShadowImage.Clear(0, 0, 0, 0);
-    shadowCanvas := TFloriaCanvasAgg.Create(FShadowImage);
+    shadowCanvas := TFloriaCanvasCPU.Create(FShadowImage);
     try
       // Drawn at the margin offset so the blit can be placed at (X - margin,
       // Y - margin) and land exactly under the window.
@@ -901,7 +901,7 @@ begin
 
   FSceneImage := TFloriaImage.Create(FScreenWidth, FScreenHeight);
   FSceneImage.Clear(FBgR, FBgG, FBgB, FBgA);
-  FSceneCanvas := TFloriaCanvasAgg.Create(FSceneImage);
+  FSceneCanvas := TFloriaCanvasCPU.Create(FSceneImage);
 
   FDirtyRect := TXCBRect.Create(0, 0, 0, 0);
   FDirtyValid := False;
@@ -1681,7 +1681,7 @@ begin
 
   FSceneImage := TFloriaImage.Create(FScreenWidth, FScreenHeight);
   FSceneImage.Clear(FBgR, FBgG, FBgB, FBgA);
-  FSceneCanvas := TFloriaCanvasAgg.Create(FSceneImage);
+  FSceneCanvas := TFloriaCanvasCPU.Create(FSceneImage);
 
   // New backing image and new dimensions: nothing from the previous frame can be
   // reused.

@@ -13,7 +13,7 @@ uses
   Floria.XCB.Damage,
   Floria.XCB.WM.Compositor,
   Floria.Image.Core,
-  Floria.Canvas.Agg;
+  Floria.Canvas.CPU;
 
 type
   // Draws an overlay from OnAfterRender, exactly as the shell does, so the
@@ -22,7 +22,7 @@ type
   public
     Overlay: TXCBRect;
     Draw: Boolean;
-    procedure AfterRender(ASender: TObject; ACanvas: TFloriaCanvasAgg; const ASceneRect: TXCBRect);
+    procedure AfterRender(ASender: TObject; ACanvas: TFloriaCanvasCPU; const ASceneRect: TXCBRect);
   end;
 
   TXCBCompositorTest = class(TTestCase)
@@ -47,7 +47,7 @@ type
 
 implementation
 
-procedure TOverlayHarness.AfterRender(ASender: TObject; ACanvas: TFloriaCanvasAgg; const ASceneRect: TXCBRect);
+procedure TOverlayHarness.AfterRender(ASender: TObject; ACanvas: TFloriaCanvasCPU; const ASceneRect: TXCBRect);
 begin
   if not Draw then Exit;
   ACanvas.DrawRoundedRect(Overlay.X, Overlay.Y, Overlay.Width, Overlay.Height,
@@ -122,7 +122,7 @@ var
   w1, w2: TXCBCompositedWindow;
   rect1, rect2: TXCBRect;
   clientImg1, clientImg2: TFloriaImage;
-  canvas: TFloriaCanvasAgg;
+  canvas: TFloriaCanvasCPU;
   pixel: TBgraPixel;
   isCompositedNonBlank: Boolean;
   x, y: Integer;

@@ -2,8 +2,8 @@ unit Floria.SVG.Rasterizer;
 
 // Floria.SVG.Rasterizer
 // =====================
-// High-fidelity SVG DOM document rasterizer using Floria.Canvas.Agg.
-// Translates TSVGDocument and TSVGElement trees into AggPas vector paths,
+// High-fidelity SVG DOM document rasterizer using Floria.Canvas.CPU.
+// Translates TSVGDocument and TSVGElement trees into Floria.Raster vector paths,
 // fill rules, stroke joins/caps, and linear/radial gradient spans.
 
 {$mode objfpc}{$H+}
@@ -12,26 +12,15 @@ interface
 
 uses
   SysUtils, Classes, Math,
-  agg_basics,
-  agg_color,
-  agg_path_storage,
-  agg_conv_stroke,
-  agg_conv_curve,
-  agg_rasterizer_scanline_aa,
-  agg_scanline_u,
-  agg_renderer_scanline,
-  agg_render_scanlines,
-  agg_renderer_base,
-  agg_rendering_buffer,
-  agg_pixfmt,
-  agg_pixfmt_rgba,
-  agg_math_stroke,
   Floria.CSS.Properties,
   Floria.SVG.Types,
   Floria.SVG.Path,
   Floria.SVG.DOM,
   Floria.SVG.Parser,
-  Floria.Canvas.Agg,
+  Floria.Canvas,
+  Floria.Canvas.CPU,
+  Floria.Raster.Types,
+  Floria.Raster.Path,
   Floria.Image.Core;
 
 type
@@ -39,15 +28,15 @@ type
 
   TFloriaSVGRenderer = class
   private
-    class procedure RenderElement(ACanvas: TFloriaCanvasAgg; ADoc: TSVGDocument; AElem: TSVGElement; const AMatrix: TSVGMatrix; Depth: Integer = 0); static;
-    class procedure RenderContainer(ACanvas: TFloriaCanvasAgg; ADoc: TSVGDocument; ACont: TSVGContainerElement; const AMatrix: TSVGMatrix; Depth: Integer); static;
-    class procedure RenderShape(ACanvas: TFloriaCanvasAgg; ADoc: TSVGDocument; AShape: TSVGShapeElement; const AMatrix: TSVGMatrix); static;
-    class procedure RenderUse(ACanvas: TFloriaCanvasAgg; ADoc: TSVGDocument; AUse: TSVGUseElement; const AMatrix: TSVGMatrix; Depth: Integer); static;
+    class procedure RenderElement(ACanvas: TFloriaCanvas; ADoc: TSVGDocument; AElem: TSVGElement; const AMatrix: TSVGMatrix; Depth: Integer = 0); static;
+    class procedure RenderContainer(ACanvas: TFloriaCanvas; ADoc: TSVGDocument; ACont: TSVGContainerElement; const AMatrix: TSVGMatrix; Depth: Integer); static;
+    class procedure RenderShape(ACanvas: TFloriaCanvas; ADoc: TSVGDocument; AShape: TSVGShapeElement; const AMatrix: TSVGMatrix); static;
+    class procedure RenderUse(ACanvas: TFloriaCanvas; ADoc: TSVGDocument; AUse: TSVGUseElement; const AMatrix: TSVGMatrix; Depth: Integer); static;
   public
-    class procedure Render(ACanvas: TFloriaCanvasAgg; ADoc: TSVGDocument; X, Y, W, H: Double); overload; static;
-    class procedure Render(ACanvas: TFloriaCanvasAgg; ADoc: TSVGDocument; X, Y: Double); overload; static;
-    class procedure RenderString(ACanvas: TFloriaCanvasAgg; const ASVGContent: string; X, Y, W, H: Double); static;
-    class procedure RenderFile(ACanvas: TFloriaCanvasAgg; const AFileName: string; X, Y, W, H: Double); static;
+    class procedure Render(ACanvas: TFloriaCanvas; ADoc: TSVGDocument; X, Y, W, H: Double); overload; static;
+    class procedure Render(ACanvas: TFloriaCanvas; ADoc: TSVGDocument; X, Y: Double); overload; static;
+    class procedure RenderString(ACanvas: TFloriaCanvas; const ASVGContent: string; X, Y, W, H: Double); static;
+    class procedure RenderFile(ACanvas: TFloriaCanvas; const AFileName: string; X, Y, W, H: Double); static;
 
     class function RenderToImage(ADoc: TSVGDocument; AWidth: Integer = 0; AHeight: Integer = 0; ASupersample: Boolean = False): TFloriaImage; static;
     class function RenderStringToImage(const ASVGContent: string; AWidth: Integer = 0; AHeight: Integer = 0; ASupersample: Boolean = False): TFloriaImage; static;
@@ -64,7 +53,7 @@ type
 
 implementation
 
-class procedure TFloriaSVGRenderer.Render(ACanvas: TFloriaCanvasAgg; ADoc: TSVGDocument; X, Y, W, H: Double);
+class procedure TFloriaSVGRenderer.Render(ACanvas: TFloriaCanvas; ADoc: TSVGDocument; X, Y, W, H: Double);
 var
   rootSvg: TSVGSvgElement;
   targetW, targetH: Double;
@@ -89,7 +78,7 @@ begin
   RenderElement(ACanvas, ADoc, rootSvg, effectiveMat, 0);
 end;
 
-class procedure TFloriaSVGRenderer.Render(ACanvas: TFloriaCanvasAgg; ADoc: TSVGDocument; X, Y: Double);
+class procedure TFloriaSVGRenderer.Render(ACanvas: TFloriaCanvas; ADoc: TSVGDocument; X, Y: Double);
 var
   w, h: Double;
 begin
@@ -99,7 +88,7 @@ begin
   Render(ACanvas, ADoc, X, Y, w, h);
 end;
 
-class procedure TFloriaSVGRenderer.RenderString(ACanvas: TFloriaCanvasAgg; const ASVGContent: string; X, Y, W, H: Double);
+class procedure TFloriaSVGRenderer.RenderString(ACanvas: TFloriaCanvas; const ASVGContent: string; X, Y, W, H: Double);
 var
   doc: TSVGDocument;
 begin
@@ -111,7 +100,7 @@ begin
   end;
 end;
 
-class procedure TFloriaSVGRenderer.RenderFile(ACanvas: TFloriaCanvasAgg; const AFileName: string; X, Y, W, H: Double);
+class procedure TFloriaSVGRenderer.RenderFile(ACanvas: TFloriaCanvas; const AFileName: string; X, Y, W, H: Double);
 var
   doc: TSVGDocument;
 begin
@@ -126,7 +115,7 @@ end;
 class function TFloriaSVGRenderer.RenderToImage(ADoc: TSVGDocument; AWidth: Integer; AHeight: Integer; ASupersample: Boolean): TFloriaImage;
 var
   targetW, targetH: Integer;
-  canvas: TFloriaCanvasAgg;
+  canvas: TFloriaCanvasCPU;
   hiW, hiH: Integer;
   hiImg, scaledImg: TFloriaImage;
 begin
@@ -151,7 +140,7 @@ begin
     hiH := targetH * 2;
     hiImg := TFloriaImage.Create(hiW, hiH);
     hiImg.Clear(0, 0, 0, 0);
-    canvas := TFloriaCanvasAgg.Create(hiImg.PixelBuffer, hiImg.Width, hiImg.Height);
+    canvas := TFloriaCanvasCPU.Create(hiImg.PixelBuffer, hiImg.Width, hiImg.Height);
     try
       Render(canvas, ADoc, 0.0, 0.0, hiW, hiH);
     finally
@@ -169,7 +158,7 @@ begin
   Result := TFloriaImage.Create(targetW, targetH);
   Result.Clear(0, 0, 0, 0);
 
-  canvas := TFloriaCanvasAgg.Create(Result.PixelBuffer, Result.Width, Result.Height);
+  canvas := TFloriaCanvasCPU.Create(Result.PixelBuffer, Result.Width, Result.Height);
   try
     Render(canvas, ADoc, 0.0, 0.0, targetW, targetH);
   finally
@@ -217,7 +206,7 @@ begin
   Result := RenderFileToImage(AFileName, AWidth, AHeight, ASupersample);
 end;
 
-class procedure TFloriaSVGRenderer.RenderElement(ACanvas: TFloriaCanvasAgg; ADoc: TSVGDocument; AElem: TSVGElement; const AMatrix: TSVGMatrix; Depth: Integer = 0);
+class procedure TFloriaSVGRenderer.RenderElement(ACanvas: TFloriaCanvas; ADoc: TSVGDocument; AElem: TSVGElement; const AMatrix: TSVGMatrix; Depth: Integer = 0);
 var
   elemMatrix: TSVGMatrix;
   pushOpacity: Boolean;
@@ -282,7 +271,7 @@ begin
   end;
 end;
 
-class procedure TFloriaSVGRenderer.RenderContainer(ACanvas: TFloriaCanvasAgg; ADoc: TSVGDocument; ACont: TSVGContainerElement; const AMatrix: TSVGMatrix; Depth: Integer);
+class procedure TFloriaSVGRenderer.RenderContainer(ACanvas: TFloriaCanvas; ADoc: TSVGDocument; ACont: TSVGContainerElement; const AMatrix: TSVGMatrix; Depth: Integer);
 var
   i: Integer;
 begin
@@ -290,7 +279,7 @@ begin
     RenderElement(ACanvas, ADoc, ACont.GetChild(i), AMatrix, Depth);
 end;
 
-class procedure TFloriaSVGRenderer.RenderUse(ACanvas: TFloriaCanvasAgg; ADoc: TSVGDocument; AUse: TSVGUseElement; const AMatrix: TSVGMatrix; Depth: Integer);
+class procedure TFloriaSVGRenderer.RenderUse(ACanvas: TFloriaCanvas; ADoc: TSVGDocument; AUse: TSVGUseElement; const AMatrix: TSVGMatrix; Depth: Integer);
 var
   useMat: TSVGMatrix;
   offsetX, offsetY: Double;
@@ -316,14 +305,11 @@ begin
   RenderElement(ACanvas, ADoc, refElem, useMat, Depth + 1);
 end;
 
-class procedure TFloriaSVGRenderer.RenderShape(ACanvas: TFloriaCanvasAgg; ADoc: TSVGDocument; AShape: TSVGShapeElement; const AMatrix: TSVGMatrix);
+class procedure TFloriaSVGRenderer.RenderShape(ACanvas: TFloriaCanvas; ADoc: TSVGDocument; AShape: TSVGShapeElement; const AMatrix: TSVGMatrix);
 var
   pathData: TSVGPathData;
-  pathStorage: path_storage;
-  normSegs: TSVGNormalizedSegmentArray;
-  seg: TSVGNormalizedSegment;
-  pt, pt1, pt2: TSVGPoint;
-  i: Integer;
+  rasterPath: TFloriaRasterPath;
+  cpuCanvas: TFloriaCanvasCPU;
   scaleX, scaleY, avgScale: Double;
   style, fillStyle, strokeStyle: TSVGStyleRecord;
   serverId: string;
@@ -331,102 +317,64 @@ var
   fillGrad, strokeGrad: TSVGGradientElement;
   localBBox: TSVGRect;
 begin
+  if not (ACanvas is TFloriaCanvasCPU) then Exit;
   pathData := AShape.GetPath();
   if not Assigned(pathData) then Exit;
 
-  normSegs := pathData.ToNormalized(True);
-  if Length(normSegs) = 0 then Exit;
+  scaleX := Sqrt(AMatrix.A * AMatrix.A + AMatrix.B * AMatrix.B);
+  scaleY := Sqrt(AMatrix.C * AMatrix.C + AMatrix.D * AMatrix.D);
+  avgScale := (scaleX + scaleY) * 0.5;
 
-  pathStorage.Construct();
+  localBBox := AShape.GetLocalBoundingBox();
+  style := AShape.ComputedStyle;
+  fillGrad := nil;
+  strokeGrad := nil;
+
+  if (style.Fill.Kind = pkUri) and Assigned(ADoc) then
+  begin
+    serverId := style.Fill.UriId;
+    if (Length(serverId) > 0) and (serverId[1] = '#') then
+      Delete(serverId, 1, 1);
+    gradElem := ADoc.FindElementById(serverId);
+    if Assigned(gradElem) and (gradElem is TSVGGradientElement) then
+      fillGrad := TSVGGradientElement(gradElem);
+  end;
+
+  if (style.Stroke.Kind = pkUri) and Assigned(ADoc) then
+  begin
+    serverId := style.Stroke.UriId;
+    if (Length(serverId) > 0) and (serverId[1] = '#') then
+      Delete(serverId, 1, 1);
+    gradElem := ADoc.FindElementById(serverId);
+    if Assigned(gradElem) and (gradElem is TSVGGradientElement) then
+      strokeGrad := TSVGGradientElement(gradElem);
+  end;
+
+  cpuCanvas := TFloriaCanvasCPU(ACanvas);
+  rasterPath := TFloriaRasterPath.Create();
   try
-    for i := 0 to High(normSegs) do
-    begin
-      seg := normSegs[i];
-      case seg.Command of
-        sncMoveTo:
-        begin
-          pt := SVGMatrixTransformPoint(AMatrix, SVGPoint(seg.Params[0], seg.Params[1]));
-          pathStorage.move_to(pt.X, pt.Y);
-        end;
-        sncLineTo:
-        begin
-          pt := SVGMatrixTransformPoint(AMatrix, SVGPoint(seg.Params[0], seg.Params[1]));
-          pathStorage.line_to(pt.X, pt.Y);
-        end;
-        sncCubicTo:
-        begin
-          pt1 := SVGMatrixTransformPoint(AMatrix, SVGPoint(seg.Params[0], seg.Params[1]));
-          pt2 := SVGMatrixTransformPoint(AMatrix, SVGPoint(seg.Params[2], seg.Params[3]));
-          pt := SVGMatrixTransformPoint(AMatrix, SVGPoint(seg.Params[4], seg.Params[5]));
-          pathStorage.curve4(pt1.X, pt1.Y, pt2.X, pt2.Y, pt.X, pt.Y);
-        end;
-        sncQuadTo:
-        begin
-          pt1 := SVGMatrixTransformPoint(AMatrix, SVGPoint(seg.Params[0], seg.Params[1]));
-          pt := SVGMatrixTransformPoint(AMatrix, SVGPoint(seg.Params[2], seg.Params[3]));
-          pathStorage.curve3(pt1.X, pt1.Y, pt.X, pt.Y);
-        end;
-        sncClosePath:
-        begin
-          pathStorage.close_polygon();
-        end;
-      end;
-    end;
+    rasterPath.ImportSVGPathData(pathData, TFloriaRasterMatrix.FromSVGMatrix(AMatrix));
+    if rasterPath.Count = 0 then Exit;
 
-    scaleX := Sqrt(AMatrix.A * AMatrix.A + AMatrix.B * AMatrix.B);
-    scaleY := Sqrt(AMatrix.C * AMatrix.C + AMatrix.D * AMatrix.D);
-    avgScale := (scaleX + scaleY) * 0.5;
-
-    localBBox := AShape.GetLocalBoundingBox();
-    style := AShape.ComputedStyle;
-    fillGrad := nil;
-    strokeGrad := nil;
-
-    if (style.Fill.Kind = pkUri) and Assigned(ADoc) then
-    begin
-      serverId := style.Fill.UriId;
-      if (Length(serverId) > 0) and (serverId[1] = '#') then
-        Delete(serverId, 1, 1);
-      gradElem := ADoc.FindElementById(serverId);
-      if Assigned(gradElem) and (gradElem is TSVGGradientElement) then
-        fillGrad := TSVGGradientElement(gradElem);
-    end;
-
-    if (style.Stroke.Kind = pkUri) and Assigned(ADoc) then
-    begin
-      serverId := style.Stroke.UriId;
-      if (Length(serverId) > 0) and (serverId[1] = '#') then
-        Delete(serverId, 1, 1);
-      gradElem := ADoc.FindElementById(serverId);
-      if Assigned(gradElem) and (gradElem is TSVGGradientElement) then
-        strokeGrad := TSVGGradientElement(gradElem);
-    end;
-
-    // 1. Fill pass
     if Assigned(fillGrad) then
-    begin
-      ACanvas.RenderPathGradient(pathStorage, style, fillGrad, localBBox, AMatrix, False, avgScale);
-    end
+      cpuCanvas.RenderPathGradient(rasterPath, style, fillGrad, localBBox, AMatrix, False, avgScale)
     else if (style.Fill.Kind <> pkNone) and (style.FillOpacity > 0.0) then
     begin
       fillStyle := style;
       fillStyle.Stroke.Kind := pkNone;
-      ACanvas.RenderPath(pathStorage, fillStyle, avgScale);
+      cpuCanvas.RenderPath(rasterPath, fillStyle, avgScale);
     end;
 
-    // 2. Stroke pass
     if Assigned(strokeGrad) and (style.StrokeWidth > 0.0) and (style.StrokeOpacity > 0.0) then
-    begin
-      ACanvas.RenderPathGradient(pathStorage, style, strokeGrad, localBBox, AMatrix, True, avgScale);
-    end
+      cpuCanvas.RenderPathGradient(rasterPath, style, strokeGrad, localBBox, AMatrix, True, avgScale)
     else if (style.Stroke.Kind <> pkNone) and (style.StrokeWidth > 0.0) and (style.StrokeOpacity > 0.0) then
     begin
       strokeStyle := style;
       strokeStyle.Fill.Kind := pkNone;
-      ACanvas.RenderPath(pathStorage, strokeStyle, avgScale);
+      cpuCanvas.RenderPath(rasterPath, strokeStyle, avgScale);
     end;
   finally
-    pathStorage.Destruct();
+    rasterPath.Free();
   end;
 end;
 

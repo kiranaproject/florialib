@@ -145,8 +145,7 @@ end;
 ## 6. Testing & Pasbuild Workflow
 
 ### Dependencies
-- **`fpgui-framework:2.2.0-SNAPSHOT`** is the build dependency and supplies AggPas.
-- **AggPas is not standalone.** It comes from fpGUI's `extras/aggpas` fork (Lazarus package name `aggpas`). Do not add a separate AggPas dependency.
+- **Zero external Pascal package dependencies**: All CPU vector rendering, path boolean/offset operations, and FreeType dynamic bindings live inside `florialib`. Do not add `fpgui-framework` or standalone AggPas dependencies.
 
 ### Running Tests
 Execute the entire test suite with plain text reporting and Position-Independent Code enabled:

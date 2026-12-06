@@ -8,7 +8,7 @@ uses
   Classes, SysUtils, fpcunit, testregistry,
   Floria.Image.Core,
   Floria.Font,
-  Floria.Canvas.Agg,
+  Floria.Canvas.CPU,
   Floria.Text.Emoji;
 
 type
@@ -91,7 +91,7 @@ end;
 procedure TFloriaEmojiTest.TestCanvasDrawTextWithEmoji;
 var
   target: TFloriaImage;
-  canvas: TFloriaCanvasAgg;
+  canvas: TFloriaCanvasCPU;
   font: TFloriaFont;
   x, y: Integer;
   pix: TBgraPixel;
@@ -104,7 +104,7 @@ begin
   target := TFloriaImage.Create(160, 40, fpfBGRA32);
   try
     target.Clear(255, 255, 255, 255); // White background
-    canvas := TFloriaCanvasAgg.Create(target);
+    canvas := TFloriaCanvasCPU.Create(target);
     try
       // Draw text with folder emoji
       canvas.DrawText(10.0, 26.0, '📁 Files', font, 0.0, 0.0, 0.0);

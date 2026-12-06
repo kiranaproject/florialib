@@ -9,7 +9,7 @@ unit Floria.GPU.Atlas;
 // - Multi-page dynamic texture atlas (default 2048x2048 per page).
 // - CPU raster backing surfaces with minimal-rect GPU texture synchronization.
 // - Fallback Blob Rasterizer: renders complex vector paths or SVGs using
-//   Floria.Canvas.Agg into the atlas, returning cached GPU texture UV coordinates.
+//   Floria.Canvas.CPU into the atlas, returning cached GPU texture UV coordinates.
 // - 1-pixel conservative padding to prevent bilinear texture bleed.
 
 {$mode objfpc}{$H+}
@@ -21,10 +21,9 @@ uses
   Classes, SysUtils, Math,
   Floria.Image.Core,
   Floria.Font,
-  Floria.Canvas.Agg,
+  Floria.Canvas.CPU,
   Floria.Geometry,
   Floria.Path.Ops,
-  agg_path_storage,
   Floria.SVG.Types,
   Floria.SVG.DOM,
   Floria.GL;
@@ -68,7 +67,7 @@ type
     FWidth       : Integer;
     FHeight      : Integer;
     FSurface     : TFloriaImage;
-    FCachedCanvas: TFloriaCanvasAgg;
+    FCachedCanvas: TFloriaCanvasCPU;
     FTextureID   : Cardinal;
     FSkyline     : TFloriaSkylineNodeArray;
     FSkylineCount: Integer;
@@ -77,7 +76,7 @@ type
 
     function FitSkyline(NodeIdx, W, H: Integer; out BestY: Integer): Boolean;
     procedure AddSkylineLevel(NodeIdx, X, Y, W: Integer);
-    function GetCanvas(): TFloriaCanvasAgg;
+    function GetCanvas(): TFloriaCanvasCPU;
   public
     constructor Create(AIndex, AWidth, AHeight: Integer);
     destructor Destroy(); override;
@@ -90,7 +89,7 @@ type
     property Width    : Integer read FWidth;
     property Height   : Integer read FHeight;
     property Surface  : TFloriaImage read FSurface;
-    property Canvas   : TFloriaCanvasAgg read GetCanvas;
+    property Canvas   : TFloriaCanvasCPU read GetCanvas;
     property TextureID: Cardinal read FTextureID;
     property Dirty    : Boolean read FDirty;
     property DirtyRect: TRectD read FDirtyRect;
@@ -227,10 +226,10 @@ begin
   inherited Destroy();
 end;
 
-function TFloriaAtlasPage.GetCanvas(): TFloriaCanvasAgg;
+function TFloriaAtlasPage.GetCanvas(): TFloriaCanvasCPU;
 begin
   if not Assigned(FCachedCanvas) then
-    FCachedCanvas := TFloriaCanvasAgg.Create(FSurface);
+    FCachedCanvas := TFloriaCanvasCPU.Create(FSurface);
   Result := FCachedCanvas;
 end;
 
@@ -681,10 +680,9 @@ var
   Bounds: TRectD;
   W, H: Integer;
   Page: TFloriaAtlasPage;
-  Canvas: TFloriaCanvasAgg;
+  Canvas: TFloriaCanvasCPU;
   TransPath: TFloriaPath;
-  AggPath: path_storage;
-  AggStyle: TSVGStyleRecord;
+  PathStyle: TSVGStyleRecord;
 begin
   if not Assigned(APath) or APath.IsEmpty then
   begin
@@ -712,43 +710,37 @@ begin
   TransPath := APath.Clone();
   try
     TransPath.Translate(Alloc.Rect.Left - Bounds.Left, Alloc.Rect.Top - Bounds.Top);
-    AggPath.Construct();
-    try
-      TransPath.ExportToAggPath(AggPath);
-      FillChar(AggStyle, SizeOf(AggStyle), 0);
-      if AFillColor.A > 0 then
-      begin
-        AggStyle.Fill.Kind := pkColor;
-        AggStyle.Fill.Color.R := AFillColor.R;
-        AggStyle.Fill.Color.G := AFillColor.G;
-        AggStyle.Fill.Color.B := AFillColor.B;
-        AggStyle.Fill.Color.A := AFillColor.A;
-        AggStyle.FillOpacity := AFillColor.A / 255.0;
-        if AFillRule = frEvenOdd then
-          AggStyle.FillRule := sfrEvenOdd
-        else
-          AggStyle.FillRule := sfrNonZero;
-      end
+    FillChar(PathStyle, SizeOf(PathStyle), 0);
+    if AFillColor.A > 0 then
+    begin
+      PathStyle.Fill.Kind := pkColor;
+      PathStyle.Fill.Color.R := AFillColor.R;
+      PathStyle.Fill.Color.G := AFillColor.G;
+      PathStyle.Fill.Color.B := AFillColor.B;
+      PathStyle.Fill.Color.A := AFillColor.A;
+      PathStyle.FillOpacity := AFillColor.A / 255.0;
+      if AFillRule = frEvenOdd then
+        PathStyle.FillRule := sfrEvenOdd
       else
-        AggStyle.Fill.Kind := pkNone;
+        PathStyle.FillRule := sfrNonZero;
+    end
+    else
+      PathStyle.Fill.Kind := pkNone;
 
-      if (AStrokeWidth > 0.0) and (AStrokeColor.A > 0) then
-      begin
-        AggStyle.Stroke.Kind := pkColor;
-        AggStyle.Stroke.Color.R := AStrokeColor.R;
-        AggStyle.Stroke.Color.G := AStrokeColor.G;
-        AggStyle.Stroke.Color.B := AStrokeColor.B;
-        AggStyle.Stroke.Color.A := AStrokeColor.A;
-        AggStyle.StrokeWidth := AStrokeWidth;
-        AggStyle.StrokeOpacity := AStrokeColor.A / 255.0;
-      end
-      else
-        AggStyle.Stroke.Kind := pkNone;
+    if (AStrokeWidth > 0.0) and (AStrokeColor.A > 0) then
+    begin
+      PathStyle.Stroke.Kind := pkColor;
+      PathStyle.Stroke.Color.R := AStrokeColor.R;
+      PathStyle.Stroke.Color.G := AStrokeColor.G;
+      PathStyle.Stroke.Color.B := AStrokeColor.B;
+      PathStyle.Stroke.Color.A := AStrokeColor.A;
+      PathStyle.StrokeWidth := AStrokeWidth;
+      PathStyle.StrokeOpacity := AStrokeColor.A / 255.0;
+    end
+    else
+      PathStyle.Stroke.Kind := pkNone;
 
-      Canvas.RenderPath(AggPath, AggStyle);
-    finally
-      AggPath.Destruct();
-    end;
+    Canvas.RenderFloriaPath(TransPath, PathStyle);
   finally
     TransPath.Free();
   end;
@@ -765,7 +757,7 @@ const
 var
   W, H, Row: Integer;
   Page: TFloriaAtlasPage;
-  Canvas: TFloriaCanvasAgg;
+  Canvas: TFloriaCanvasCPU;
   TextW: Double;
   Font: TFloriaFont;
   FKey: string;

@@ -13,17 +13,11 @@ interface
 
 uses
   Classes, SysUtils, Math, Process,
-  agg_basics,
-  agg_font_freetype_lib,
-  Floria.Image.Core;
+  Floria.Image.Core,
+  Floria.Font.FreeType;
 
 const
-  FT_LOAD_COLOR          = 1 shl 20;
-  FT_FACE_FLAG_COLOR     = 1 shl 23;
-  FT_PIXEL_MODE_BGRA_VAL = 7;
-
-{ FT_Select_Size binding }
-function FT_Select_Size(face: FT_Face_ptr; strike_index: FT_Int): FT_Error; cdecl; external ft_lib name 'FT_Select_Size';
+  FT_PIXEL_MODE_BGRA_VAL = FT_PIXEL_MODE_BGRA;
 
 type
   { TEmojiCacheEntry }
@@ -37,8 +31,8 @@ type
   { TFloriaEmojiEngine — Singleton manager for native color emoji rendering }
   TFloriaEmojiEngine = class
   private
-    FLibrary      : FT_Library_ptr;
-    FFace         : FT_Face_ptr;
+    FLibrary      : FT_Library;
+    FFace         : FT_Face;
     FAvailable    : Boolean;
     FFontPath     : string;
     FStrikeWidth  : Integer;
@@ -169,20 +163,23 @@ procedure TFloriaEmojiEngine.InitEngine();
 var
   err: FT_Error;
 begin
+  if not EnsureFreeTypeLoaded() then Exit;
   FFontPath := FindEmojiFontFile();
   if FFontPath = '' then Exit;
 
-  err := FT_Init_FreeType(FLibrary);
+  err := FT_Init_FreeType(@FLibrary);
   if err <> 0 then
   begin
     FLibrary := nil;
     Exit;
   end;
 
-  err := FT_New_Face(FLibrary, PChar(FFontPath), 0, FFace);
+  err := FT_New_Face(FLibrary, PChar(FFontPath), 0, @FFace);
   if err <> 0 then
   begin
     FFace := nil;
+    FT_Done_FreeType(FLibrary);
+    FLibrary := nil;
     Exit;
   end;
 
@@ -236,7 +233,7 @@ function TFloriaEmojiEngine.RenderGlyphToImage(ACharCode: Cardinal; ATargetHeigh
 var
   glyphIdx: FT_UInt;
   err: FT_Error;
-  slot: FT_GlyphSlot_ptr;
+  slot: FT_GlyphSlot;
   srcW, srcH, srcPitch: Integer;
   srcBuf: PByte;
   dstW, dstH: Integer;

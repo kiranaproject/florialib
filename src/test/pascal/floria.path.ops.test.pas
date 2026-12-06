@@ -6,9 +6,10 @@ interface
 
 uses
   Classes, SysUtils, Math, fpcunit, testregistry,
-  agg_path_storage,
   Floria.Geometry,
-  Floria.Path.Ops;
+  Floria.Path.Ops,
+  Floria.Raster.Types,
+  Floria.Raster.Path;
 
 type
   TFloriaPathOpsTest = class(TTestCase)
@@ -25,8 +26,8 @@ type
     procedure TestPathDeflate();
     procedure TestQuadAndCubicFlattening();
     procedure TestWindingRulesEvenOddVsNonZero();
-    procedure TestAggPathStorageInterop();
-    procedure TestAggPathDirectBooleans();
+    procedure TestRasterPathInterop();
+    procedure TestNativePathDirectBooleans();
     procedure TestSVGInterop();
     procedure TestPathSimplify();
   end;
@@ -370,75 +371,78 @@ begin
   end;
 end;
 
-procedure TFloriaPathOpsTest.TestAggPathStorageInterop();
+procedure TFloriaPathOpsTest.TestRasterPathInterop();
 var
   PathA, PathB: TFloriaPath;
-  Storage: path_storage;
+  RPath, FlatPath: TFloriaRasterPath;
   B_Orig, B_Imported: TRectD;
+  Pts: TPathD;
+  Paths: TPathsD;
+  I: Integer;
+  V: TFloriaRasterVertex;
 begin
   PathA := TFloriaPath.Create();
+  RPath := TFloriaRasterPath.Create();
+  FlatPath := TFloriaRasterPath.Create();
   try
     PathA.AddRoundedRect(10, 10, 80, 60, 10, 10, 8);
     B_Orig := PathA.GetBounds();
 
-    Storage := PathA.ToAggPath();
-    try
-      PathB := TFloriaPath.FromAggPath(Storage);
-      try
-        B_Imported := PathB.GetBounds();
-        AssertTrue('Bounds Left match', Abs(B_Orig.Left - B_Imported.Left) < 0.1);
-        AssertTrue('Bounds Right match', Abs(B_Orig.Right - B_Imported.Right) < 0.1);
-        AssertTrue('Bounds Top match', Abs(B_Orig.Top - B_Imported.Top) < 0.1);
-        AssertTrue('Bounds Bottom match', Abs(B_Orig.Bottom - B_Imported.Bottom) < 0.1);
-        AssertTrue('Area match', Abs(PathA.GetArea() - PathB.GetArea()) < 5.0);
-      finally
-        PathB.Free();
+    RPath.ImportFloriaPath(PathA);
+    RPath.FlattenInto(FlatPath);
+
+    SetLength(Pts, 0);
+    for I := 0 to FlatPath.Count - 1 do
+    begin
+      V := FlatPath.VertexAt(I);
+      if (V.Cmd = frcMoveTo) or (V.Cmd = frcLineTo) then
+      begin
+        SetLength(Pts, Length(Pts) + 1);
+        Pts[High(Pts)] := PointD(V.X, V.Y);
       end;
+    end;
+    SetLength(Paths, 1);
+    Paths[0] := Pts;
+
+    PathB := TFloriaPath.Create();
+    try
+      PathB.FromPathsD(Paths);
+      B_Imported := PathB.GetBounds();
+      AssertTrue('Bounds Left match', Abs(B_Orig.Left - B_Imported.Left) < 0.1);
+      AssertTrue('Bounds Right match', Abs(B_Orig.Right - B_Imported.Right) < 0.1);
+      AssertTrue('Bounds Top match', Abs(B_Orig.Top - B_Imported.Top) < 0.1);
+      AssertTrue('Bounds Bottom match', Abs(B_Orig.Bottom - B_Imported.Bottom) < 0.1);
+      AssertTrue('Area match', Abs(PathA.GetArea() - PathB.GetArea()) < 5.0);
     finally
-      Storage.Destruct();
+      PathB.Free();
     end;
   finally
+    FlatPath.Free();
+    RPath.Free();
     PathA.Free();
   end;
 end;
 
-procedure TFloriaPathOpsTest.TestAggPathDirectBooleans();
+procedure TFloriaPathOpsTest.TestNativePathDirectBooleans();
 var
-  StorageA, StorageB, ResStorage: path_storage;
-  Imported: TFloriaPath;
+  PathA, PathB, Res: TFloriaPath;
 begin
-  StorageA.Construct();
-  StorageB.Construct();
+  PathA := TFloriaPath.Create();
+  PathB := TFloriaPath.Create();
   try
-    // StorageA: Rect [0, 0, 100, 100]
-    StorageA.move_to(0, 0);
-    StorageA.line_to(100, 0);
-    StorageA.line_to(100, 100);
-    StorageA.line_to(0, 100);
-    StorageA.close_polygon();
+    PathA.AddRect(0, 0, 100, 100);
+    PathB.AddRect(50, 0, 100, 100);
 
-    // StorageB: Rect [50, 0, 100, 100]
-    StorageB.move_to(50, 0);
-    StorageB.line_to(150, 0);
-    StorageB.line_to(150, 100);
-    StorageB.line_to(50, 100);
-    StorageB.close_polygon();
-
-    ResStorage := PathUnion(StorageA, StorageB, fpfrNonZero);
+    Res := PathUnion(PathA, PathB, fpfrNonZero);
     try
-      Imported := TFloriaPath.FromAggPath(ResStorage);
-      try
-        AssertTrue('Direct Agg union area is 15000',
-          Abs(Abs(Imported.GetArea()) - 15000.0) < 1.0);
-      finally
-        Imported.Free();
-      end;
+      AssertTrue('Direct union area is 15000',
+        Abs(Abs(Res.GetArea()) - 15000.0) < 1.0);
     finally
-      ResStorage.Destruct();
+      Res.Free();
     end;
   finally
-    StorageA.Destruct();
-    StorageB.Destruct();
+    PathB.Free();
+    PathA.Free();
   end;
 end;
 

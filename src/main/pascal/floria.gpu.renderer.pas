@@ -740,7 +740,7 @@ begin
   if not Assigned(AParagraph) then Exit;
   raise EFloriaNotSupported.Create(
     'TFloriaGPURenderer does not support paragraph playback yet; ' +
-    'use TFloriaCanvasAgg or draw the paragraph runs as text operations');
+    'use TFloriaCanvasCPU or draw the paragraph runs as text operations');
 end;
 
 procedure TFloriaGPURenderer.OnDrawImage(AImage: TFloriaImage; const ADstRect, ASrcRect: TRectD; AOpacity: Double);
@@ -815,7 +815,7 @@ procedure TFloriaGPURenderer.OnSaveLayer(const ABounds: TRectD; AOpacity: Double
 begin
   raise EFloriaNotSupported.Create(
     'TFloriaGPURenderer does not support save/restore layers yet; ' +
-    'render the layer through TFloriaCanvasAgg until the offscreen path is implemented');
+    'render the layer through TFloriaCanvasCPU until the offscreen path is implemented');
 end;
 
 procedure TFloriaGPURenderer.OnRestoreLayer();

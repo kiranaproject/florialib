@@ -21,11 +21,6 @@ unit Floria.Canvas.Blend;
 
 interface
 
-uses
-  agg_basics,
-  agg_pixfmt,
-  agg_color;
-
 type
   // Complete enumeration of all 29 standard blend modes (Skia & W3C Level 1).
   // Modes 0-13: Porter-Duff compositing operators & arithmetic blend modes.
@@ -88,11 +83,14 @@ procedure FloriaBlendScanline(ADst, ASrc: PBlendPixel; AWidth: Integer; ABlendMo
 // Utility: blend a single source color onto a scanline with uniform alpha
 procedure FloriaBlendFill(ADst: PBlendPixel; AWidth: Integer; const ASrc: TBlendPixel; ABlendMode: TFloriaBlendMode; ACover: Byte = 255);
 
+// Blend a solid premultiplied source color over a destination scanline with per-pixel AA coverage
+procedure FloriaBlendSpanSolid(ADst: PBlendPixel; AWidth: Integer; const ASrc: TBlendPixel; ACover: PByte; ABlendMode: TFloriaBlendMode);
+
+// Blend a source pixel span over a destination scanline with per-pixel AA coverage
+procedure FloriaBlendSpanColors(ADst, ASrc: PBlendPixel; AWidth: Integer; ACover: PByte; ABlendMode: TFloriaBlendMode);
+
 // Convert blend mode to human-readable name
 function FloriaBlendModeName(AMode: TFloriaBlendMode): string;
-
-// Adaptor callback for AggPas pixfmt_custom_blend_rgba
-procedure FloriaAggBlendAdaptor(this: pixel_formats_ptr; op: unsigned; p: int8u_ptr; cr, cg, cb, ca, cover: unsigned);
 
 implementation
 
@@ -722,6 +720,135 @@ begin
   end;
 end;
 
+procedure FloriaBlendSpanSolid(ADst: PBlendPixel; AWidth: Integer; const ASrc: TBlendPixel; ACover: PByte; ABlendMode: TFloriaBlendMode);
+var
+  I: Integer;
+  Cov: Byte;
+  EffA, InvEffA: Integer;
+  SR, SG, SB, SA: Integer;
+begin
+  if (AWidth <= 0) or (ADst = nil) then Exit;
+  if ACover = nil then
+  begin
+    FloriaBlendFill(ADst, AWidth, ASrc, ABlendMode, 255);
+    Exit;
+  end;
+
+  // Fast path for SrcOver, the common anti-aliased vector rasterization mode
+  if ABlendMode = fbmSrcOver then
+  begin
+    for I := 0 to AWidth - 1 do
+    begin
+      Cov := ACover^;
+      if Cov = 255 then
+      begin
+        if ASrc.A = 255 then
+          ADst^ := ASrc
+        else if ASrc.A > 0 then
+        begin
+          InvEffA := 255 - ASrc.A;
+          ADst^.R := Clamp255(ASrc.R + Mul255(ADst^.R, InvEffA));
+          ADst^.G := Clamp255(ASrc.G + Mul255(ADst^.G, InvEffA));
+          ADst^.B := Clamp255(ASrc.B + Mul255(ADst^.B, InvEffA));
+          ADst^.A := Clamp255(ASrc.A + Mul255(ADst^.A, InvEffA));
+        end;
+      end
+      else if Cov > 0 then
+      begin
+        SA := Mul255(ASrc.A, Cov);
+        if SA > 0 then
+        begin
+          SR := Mul255(ASrc.R, Cov);
+          SG := Mul255(ASrc.G, Cov);
+          SB := Mul255(ASrc.B, Cov);
+          EffA := 255 - SA;
+          ADst^.R := Clamp255(SR + Mul255(ADst^.R, EffA));
+          ADst^.G := Clamp255(SG + Mul255(ADst^.G, EffA));
+          ADst^.B := Clamp255(SB + Mul255(ADst^.B, EffA));
+          ADst^.A := Clamp255(SA + Mul255(ADst^.A, EffA));
+        end;
+      end;
+      Inc(ADst);
+      Inc(ACover);
+    end;
+    Exit;
+  end;
+
+  for I := 0 to AWidth - 1 do
+  begin
+    Cov := ACover^;
+    if Cov > 0 then
+      DoBlendPixel(ADst, ASrc, ABlendMode, Cov);
+    Inc(ADst);
+    Inc(ACover);
+  end;
+end;
+
+procedure FloriaBlendSpanColors(ADst, ASrc: PBlendPixel; AWidth: Integer; ACover: PByte; ABlendMode: TFloriaBlendMode);
+var
+  I: Integer;
+  Cov: Byte;
+  EffA, InvEffA: Integer;
+  SR, SG, SB, SA: Integer;
+begin
+  if (AWidth <= 0) or (ADst = nil) or (ASrc = nil) then Exit;
+  if ACover = nil then
+  begin
+    FloriaBlendScanline(ADst, ASrc, AWidth, ABlendMode, 255);
+    Exit;
+  end;
+
+  if ABlendMode = fbmSrcOver then
+  begin
+    for I := 0 to AWidth - 1 do
+    begin
+      Cov := ACover^;
+      if Cov = 255 then
+      begin
+        if ASrc^.A = 255 then
+          ADst^ := ASrc^
+        else if ASrc^.A > 0 then
+        begin
+          InvEffA := 255 - ASrc^.A;
+          ADst^.R := Clamp255(ASrc^.R + Mul255(ADst^.R, InvEffA));
+          ADst^.G := Clamp255(ASrc^.G + Mul255(ADst^.G, InvEffA));
+          ADst^.B := Clamp255(ASrc^.B + Mul255(ADst^.B, InvEffA));
+          ADst^.A := Clamp255(ASrc^.A + Mul255(ADst^.A, InvEffA));
+        end;
+      end
+      else if Cov > 0 then
+      begin
+        SA := Mul255(ASrc^.A, Cov);
+        if SA > 0 then
+        begin
+          SR := Mul255(ASrc^.R, Cov);
+          SG := Mul255(ASrc^.G, Cov);
+          SB := Mul255(ASrc^.B, Cov);
+          EffA := 255 - SA;
+          ADst^.R := Clamp255(SR + Mul255(ADst^.R, EffA));
+          ADst^.G := Clamp255(SG + Mul255(ADst^.G, EffA));
+          ADst^.B := Clamp255(SB + Mul255(ADst^.B, EffA));
+          ADst^.A := Clamp255(SA + Mul255(ADst^.A, EffA));
+        end;
+      end;
+      Inc(ADst);
+      Inc(ASrc);
+      Inc(ACover);
+    end;
+    Exit;
+  end;
+
+  for I := 0 to AWidth - 1 do
+  begin
+    Cov := ACover^;
+    if Cov > 0 then
+      DoBlendPixel(ADst, ASrc^, ABlendMode, Cov);
+    Inc(ADst);
+    Inc(ASrc);
+    Inc(ACover);
+  end;
+end;
+
 function FloriaBlendModeName(AMode: TFloriaBlendMode): string;
 const
   Names: array[TFloriaBlendMode] of string = (
@@ -735,23 +862,6 @@ const
   );
 begin
   Result := Names[AMode];
-end;
-
-procedure FloriaAggBlendAdaptor(this: pixel_formats_ptr; op: unsigned; p: int8u_ptr; cr, cg, cb, ca, cover: unsigned);
-var
-  Src: TBlendPixel;
-  Mode: TFloriaBlendMode;
-begin
-  if (cover = 0) or (ca = 0) then Exit;
-  if op > Ord(High(TFloriaBlendMode)) then Exit;
-  Mode := TFloriaBlendMode(op);
-  // Source color passed by AggPas is straight RGB (cr, cg, cb) in range 0..255 and alpha (ca) in range 0..255
-  // Premultiply source:
-  Src.R := (cr * ca + 255) shr 8;
-  Src.G := (cg * ca + 255) shr 8;
-  Src.B := (cb * ca + 255) shr 8;
-  Src.A := Byte(ca);
-  DoBlendPixel(PBlendPixel(p), Src, Mode, Byte(cover));
 end;
 
 end.
