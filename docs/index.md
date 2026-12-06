@@ -1,6 +1,6 @@
 # florialib
 
-**florialib** is a Free Pascal library designed as a foundational toolkit for building modern user interfaces, graphical desktop applications, and X11 window managers on Unix-like operating systems.
+**florialib** is a multi-module Object Pascal library providing foundational subsystems for desktop GUI applications, declarative FTML UIs, 2D vector graphics, and X11 window managers on Unix-like operating systems.
 
 Developed by **Dio Affriza**, licensed under the **Mozilla Public License 2.0 (MPL 2.0)**, and built with **Pasbuild**.
 
@@ -8,26 +8,24 @@ Developed by **Dio Affriza**, licensed under the **Mozilla Public License 2.0 (M
 
 ## Subsystems Overview
 
-`florialib` provides comprehensive foundations for modern desktop graphics and applications:
+`florialib` is organized as a 12-module PasBuild reactor (`floria-core`, `floria-path`, `floria-image`, `floria-dom`, `floria-text`, `floria-canvas`, `floria-svg`, `floria-gpu`, `floria-xcb`, `floria-toolkit`, `floria-ftml`, and `florialib`) plus `tools/ftml-embed`:
 
 ```
-                  ┌─────────────────────────────────────────────────────────────┐
-                  │                          florialib                          │
-                  └──────┬───────────────────────┬───────────────────────┬──────┘
-                         │                       │                       │
-                         ▼                       ▼                       ▼
-      ┌─────────────────────────┐ ┌─────────────────────────┐ ┌─────────────────────────┐
-      │      CSS Subsystem      │ │    2D Graphics & GPU    │ │  XCB & X11 WM Subsystem │
-      ├─────────────────────────┤ ├─────────────────────────┤ ├─────────────────────────┤
-      │ • W3C CSS Syntax L3 §4  │ │ • Native CPU Rasterizer│ │ • Pure XCB Bindings     │
-      │   Streaming Push Parser │ │ • 29 W3C/Skia Blends    │ │ • ICCCM 2.0 & EWMH/NetWM│
-      │ • Complete AST Model    │ │ • Linear Float16/32 HDR │ │ • RandR Multi-Monitor   │
-      │ • Typed Value Parsers   │ │ • Composable Filter Tree│ │ • XRender 2D Compositing │
-      │ • 70+ Style Properties  │ │ • Path Booleans & Offset│ │ • SHM Framebuffers      │
-      │ • W3C Selectors & Spec  │ │ • Retained Display List │ │ • Shape & XFixes        │
-      │ • Style Cascade Resolver│ │ • GPU EGL/GLES2 Batcher │ │ • Themed Cursors & Keys │
-      │ • Rich Typography (BiDi)│ │ • Dynamic Texture Atlas │ │ • Window Reparenting WM │
-      └─────────────────────────┘ └─────────────────────────┘ └─────────────────────────┘
+  ┌─────────────────────────────────────────────────────────────────────────────────┐
+  │                                    florialib                                    │
+  └───┬──────────────────────┬──────────────────────────┬───────────────────────┬───┘
+      │                      │                          │                       │
+      ▼                      ▼                          ▼                       ▼
+┌──────────────┐   ┌───────────────────────┐   ┌──────────────────┐   ┌──────────────────┐
+│ CSS/XML/HTML │   │   2D Graphics & GPU   │   │  XCB & X11 WM    │   │ Toolkit & FTML   │
+├──────────────┤   ├───────────────────────┤   ├──────────────────┤   ├──────────────────┤
+│ floria-dom   │   │ floria-image/path/svg │   │ floria-xcb       │   │ floria-toolkit   │
+│ W3C CSS L3   │   │ Native CPU Rasterizer │   │ Pure XCB Bindings│   │ Windows/Widgets  │
+│ XML/HTML DOM │   │ 29 Blend Modes / HDR  │   │ ICCCM/EWMH/RandR │   │ CSS Themes/Icons │
+│ SVG DOM      │   │ Retained Display List │   │ XRender/SHM/Shape│   │ X11/EGL Backends │
+│              │   │ EGL/GLES2 Batcher     │   │ Window Reparent  │   │ floria-ftml +    │
+│              │   │ Dynamic Font & BiDi   │   │ Desktop Helpers  │   │ tools/ftml-embed │
+└──────────────┘   └───────────────────────┘   └──────────────────┘   └──────────────────┘
 ```
 
 ---
@@ -60,34 +58,32 @@ Developed by **Dio Affriza**, licensed under the **Mozilla Public License 2.0 (M
 ### Prerequisites
 
 - **Free Pascal Compiler** (FPC 3.2.0 or newer, recommended: FPC 3.2.3+).
-- **Pasbuild** build tool (or Lazarus IDE via `florialib.lpk`; zero external Pascal package dependencies).
+- **Pasbuild** build tool (`florialib.lpk` covers core/toolkit modules; `floria-ftml` depends on `floriajs` in `~/.pasbuild/repository/`).
 - Standard Linux/Unix X11 development libraries (`libxcb`, `libxcb-composite`, `libxcb-damage`, `libxcb-render`, `libxcb-randr`, `libxcb-shape`, `libxcb-shm`, `libxcb-xfixes`, `libxcb-cursor`, `libxcb-keysyms`, `libxcb-icccm`, `libxcb-ewmh`, `libxcb-xinerama`, `libfreetype`, `libharfbuzz`, `libEGL`, `libGLESv2`).
 
-### Compiling the Library
+### Compiling and Installing
 
 ```bash
-pasbuild compile -p pic
+./build.sh install
 ```
 
-The `pic` profile adds `-Cg` (Position-Independent Code), required when the compiled units will be linked into a shared library.
+`build.sh` compiles resource bundles (`ft_icons.res`, `ft_themes.res`), builds all 12 reactor modules with `-Cg` (Position-Independent Code), installs them into `~/.pasbuild/repository/`, and installs `ftml_embed`.
 
 ### Running the Test Suite
 
-`florialib` features an extensive FPCUnit suite:
-
 ```bash
-pasbuild test -p pic
+./build.sh test
 ```
 
 A clean build and test execution:
 
 ```bash
-rm -rf target && pasbuild test -p pic
+pasbuild clean && ./build.sh test
 ```
 
 ### Using in Lazarus IDE
 
-Open `src/main/pascal/florialib.lpk` in Lazarus, click **Compile**, and add it as a required package in your project. `florialib.lpk` depends only on the RTL/FCL and contains pure Object Pascal units.
+Open `florialib/src/main/pascal/florialib.lpk` in Lazarus, click **Compile**, and add it as a required package in your project. `florialib.lpk` depends only on the RTL/FCL and contains pure Object Pascal units (excluding optional `floria-ftml`).
 
 ---
 

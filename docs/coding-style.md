@@ -19,7 +19,7 @@ unit Floria.<Subsystem>.<Role>;
 - **Strings**: `{$H+}` enables long `AnsiString` by default.
 - **Advanced Records**: `{$modeswitch advancedrecords}` enables methods and constructors on `record` types.
 
-Generated bindings (`floria.xcb.*`, `floria.x11.keysym.pas`) are exceptions to this convention. Do not reformat them; keep their regeneration metadata intact.
+Generated bindings (`floria.xcb.*`) are exceptions to this convention. Do not reformat them; keep their regeneration metadata intact.
 
 ---
 

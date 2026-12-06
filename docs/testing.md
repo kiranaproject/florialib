@@ -1,25 +1,21 @@
 # Testing
 
-`florialib` uses FPCUnit through `src/test/pascal/TestRunner.pas`. The suite
-covers CSS, XML, HTML, SVG, image codecs, canvas/graphics, path operations,
-text layout, display lists, GPU batching, XCB bindings, and the window manager.
+`florialib` uses FPCUnit across module `src/test/pascal/TestRunner.pas` suites covering CSS, XML, HTML, SVG, image codecs, canvas/graphics, path operations, text layout, display lists, GPU batching, XCB bindings, the window manager, toolkit widgets, and declarative FTML hosting.
 
 ---
 
 ## 1. Running the suite
 
 ```bash
-pasbuild test -p pic
+./build.sh test
 ```
 
-`-p pic` enables `-Cg` (Position-Independent Code), matching the units that are
-installed for downstream shared libraries.
+`./build.sh` compiles required icon/theme `.res` bundles and enables `-p pic` (`-Cg`, Position-Independent Code) automatically.
 
 A clean run:
 
 ```bash
-rm -rf target
-pasbuild test -p pic
+pasbuild clean && ./build.sh test
 ```
 
 The runner supports the standard FPCUnit flags; `project.xml` passes
@@ -87,8 +83,8 @@ Mesa's `llvmpipe` provides a software GL implementation suitable for CI.
 5. `lazbuild src/main/pascal/florialib.lpk`.
 
 CI should set `FLORIA_REQUIRE_DISPLAY=1` and `FLORIA_REQUIRE_GL=1` after
-provisioning Xvfb and Mesa. The script assumes FPC, Pasbuild, fpGUI, and its
-`extras/aggpas` package are already installed.
+provisioning Xvfb and Mesa. The script assumes FPC and Pasbuild (plus `floriajs`
+when building `floria-ftml`) are installed.
 
 ---
 

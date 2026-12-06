@@ -12,7 +12,13 @@ its own layer, but should not depend on a higher layer.
 
 ```
 +---------------------------------------------------------------+
-| Meta-package: florialib (compatibility umbrella)              |
+| Optional declarative layer: floria-ftml (+ floriajs),         |
+| tools/ftml-embed (RT_RCDATA .res / Pascal unit generator)     |
++---------------------------------------------------------------+
+| Meta-package: florialib (umbrella re-export; excludes FTML)   |
++---------------------------------------------------------------+
+| Desktop GUI toolkit: floria-toolkit (Floria.Toolkit.*)        |
+| Windows, Widgets, Themes/Icons (.res), Dialogs, X11/EGL/XDND  |
 +---------------------------------------------------------------+
 | Leaves: floria-xcb | floria-gpu | floria-svg                  |
 +---------------------------------------------------------------+
@@ -44,28 +50,28 @@ its own layer, but should not depend on a higher layer.
 2. **Style and text units must not depend on a canvas.** CSS, XML,
    HTML, BiDi, HarfBuzz, FreeType, and paragraph layout compile and test
    headless inside `floria-dom` and `floria-text`.
-3. **Only presentation units may depend on EGL/GL.** `floria-gpu` is the
-   only module that calls OpenGL/EGL entry points (`Floria.Image.Core` delegates
-   GPU texture cleanup through a registered releaser callback).
-4. **Only `floria-xcb` units may depend on X server bindings.** Canvas, image,
-   CSS, and text code must not link XCB.
-5. **Generated units are leaves.** Do not add hand-written logic
-   to them; wrap them from first-party units instead.
+3. **Only GPU/toolkit presentation units may depend on EGL/GL.** `floria-gpu` owns the core OpenGL/EGL drivers (`Floria.Image.Core` delegates GPU texture cleanup through a registered releaser callback), and `floria-toolkit` implements window presentation (`Floria.Toolkit.Backend.EGL`) on top of `floria-gpu`.
+4. **Only `floria-xcb` and `floria-toolkit` backends may depend on X server bindings.** Canvas, image, CSS, and text code must not link XCB.
+5. **Widget implementations must avoid circular `EGL -> X11 -> Menus` dependencies.** `TFtCustomWindow` exposes virtual hooks (`SetHardwareAccelerated`) so widget units depend only on `Floria.Toolkit.Window`.
+6. **Generated units are leaves.** Do not add hand-written logic to them; wrap them from first-party units instead.
+7. **`floria-ftml` is optional.** The `florialib` meta-package does not depend on `floria-ftml` or `floriajs`, allowing non-FTML consumers (including `floria-toolkit` C-ABI `libft.so` and `wmsama`) to build without `floriajs`.
 
 The repository is structured as a multi-module PasBuild aggregator
 (`florialib-parent` in root `project.xml`) publishing `floria-core`,
 `floria-path`, `floria-image`, `floria-dom`, `floria-text`, `floria-canvas`,
-`floria-svg`, `floria-gpu`, `floria-xcb`, and the `florialib` compatibility
-meta-package.
+`floria-svg`, `floria-gpu`, `floria-xcb`, `floria-toolkit`, `floria-ftml`, and
+the `florialib` compatibility meta-package, alongside `tools/ftml-embed`.
 
 ---
 
 ## 3. External package policy
 
-`florialib` has zero external Pascal package dependencies (`fpgui-framework` and
-AggPas have been replaced by first-party `Floria.Raster.*`, `Floria.Font.FreeType`,
-and `Floria.Canvas.CPU` units). System C libraries (`libfreetype`, `libharfbuzz`,
-`libxcb`, `libEGL`, `libGLESv2`) are bound dynamically or via generated thin leaves.
+Core `florialib` modules (`floria-core` through `floria-toolkit` and the
+`florialib` umbrella) have zero external Pascal package dependencies
+(`fpgui-framework`, AggPas, and retired `ftpas` are not used). Optional
+`floria-ftml` depends on `floriajs` in `~/.pasbuild/repository/`. System C
+libraries (`libfreetype`, `libharfbuzz`, `libxcb`, `libEGL`, `libGLESv2`) are
+bound dynamically or via generated thin leaves.
 
 ---
 

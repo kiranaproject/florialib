@@ -1,12 +1,35 @@
 # florialib
 
-A modern, high-performance Free Pascal library providing foundational subsystems for building GUI toolkits, desktop applications, 2D vector graphics, and X11 window managers.
+An Object Pascal library providing foundational subsystems for desktop GUI applications, 2D vector graphics, declarative FTML UIs, and X11 window managers.
 
 Developed by **Dio Affriza** &bull; Licensed under the **Mozilla Public License 2.0 (MPL 2.0)** &bull; Built with **Pasbuild**.
 
 [![FPC](https://img.shields.io/badge/Language-Free%20Pascal%203.2%2B-blue.svg)](https://www.freepascal.org/)
 [![License: MPL 2.0](https://img.shields.io/badge/License-MPL%202.0-brightgreen.svg)](https://opensource.org/licenses/MPL-2.0)
 [![Tests](https://img.shields.io/badge/Tests-full%20suite-success.svg)](docs/architecture.md)
+
+`florialib` is organized as a 12-module PasBuild reactor (`florialib-parent`) plus `tools/ftml-embed`. Following the consolidation of the former `ftpas` bindings and Object Pascal widget implementation, Pascal desktop applications link statically against `florialib`'s `floria-toolkit` and optional `floria-ftml` modules (`libft.so` in sibling repository `ft` / `floria-toolkit` serves only the C ABI).
+
+---
+
+## Reactor Modules
+
+| Module | Purpose |
+|---|---|
+| `floria-core` | Errors, geometry primitives (`Floria.Geometry`), blend contracts (`Floria.Blend`), color spaces, compression codecs, hashing, and Unicode BiDi (`Floria.Unicode.BiDi`). |
+| `floria-path` | First-party boolean path operations, path offsetting, simplification, and stroke/SVG adapters (`Floria.Path.*`). |
+| `floria-image` | 32-bit BGRA raster buffers (`TFloriaImage`), pure Pascal PNG/BMP/JPEG/GIF/WebP codecs, and multi-pass blur (`Floria.Image.*`). |
+| `floria-dom` | W3C CSS Syntax L3 parser/cascade (`Floria.CSS.*`), XML (`Floria.XML.*`), and HTML (`Floria.HTML.*`) DOM engines. |
+| `floria-text` | FreeType dynamic glyph loader (`Floria.Font.FreeType`), HarfBuzz shaping (`Floria.Text.HarfBuzz`), color emoji, and UAX #14 paragraph layout (`Floria.Text.Paragraph`). |
+| `floria-canvas` | 2D CPU vector rasterizer (`Floria.Raster.*`, `Floria.Canvas.CPU`), filter graph (`Floria.Raster.Filter`), and retained display lists with R-Tree tile caching (`Floria.DisplayList.*`). |
+| `floria-svg` | SVG 1.1 DOM scene graph, transforms, gradients, and vector rasterization (`Floria.SVG.*`). |
+| `floria-gpu` | Dynamic OpenGL/GLES2 loader (`Floria.GL`), X11 EGL contexts (`Floria.GPU.Context`), batched SDF shaders, GPU tessellator, and `Floria.Canvas.GL`. |
+| `floria-xcb` | Zero-Xlib XCB protocol bindings (`Floria.XCB.*`), ICCCM/EWMH/RandR/XRender/SHM/Shape/XFixes/Damage/Composite, and reparenting WM (`Floria.XCB.WM`). |
+| `floria-toolkit` | Native Object Pascal GUI toolkit (`Floria.Toolkit.*`): windows, widgets, CSS themes (`ft_themes.res`), SVG icons (`ft_icons.res`), animations, dialogs, XDND, and X11/EGL backends. |
+| `floria-ftml` | Optional declarative FTML runtime (`Floria.Toolkit.FTML*`), signal bridging, reactive `floriajs` property sync, `TFtFTMLWindow`, and `TFtFTMLForm`. Not re-exported by the core `florialib` umbrella so `floriajs` remains an optional dependency. |
+| `florialib` | Compatibility meta-package unit re-exporting all modules except optional `floria-ftml`. |
+
+Companion CLI tool: [tools/ftml-embed/src/main/pascal/ftml_embed.pas](tools/ftml-embed/src/main/pascal/ftml_embed.pas) compiles `.ftml` declarations into FPC `RT_RCDATA` `.res` resources (`--res`) or Pascal units (`bin/ftml_embed`).
 
 ---
 
@@ -58,19 +81,19 @@ floria.css.cascade     (ICSSElement abstraction, right-to-left matching, cascade
 
 ---
 
-### 2. Pure XCB & X11 Window Manager Suite (`Floria.XCB.*`, `Floria.X11.*`)
+### 2. Pure XCB & X11 Window Manager Suite (`Floria.XCB.*`)
 
 A complete Pascal binding suite for XCB with **zero dependencies on legacy Xlib**:
 
-- **Core XCB (`floria.xcb.pas`)**: Asynchronous, thread-safe connections, window creation, graphics contexts, events, atoms, and errors.
+- **Core XCB (`floria.xcb.pas`)**: Asynchronous connections, window creation, graphics contexts, events, atoms, and errors.
 - **ICCCM 2.0 Protocol (`floria.xcb.icccm.pas`)**: Window manager protocols (`WM_PROTOCOLS`, `WM_DELETE_WINDOW`), window hints, and normal size hints.
-- **EWMH / NetWM (`floria.xcb.ewmh.pas`)**: Modern desktop integration (`_NET_SUPPORTED`, `_NET_CLIENT_LIST`, `_NET_ACTIVE_WINDOW`, window types, window states, and struts).
+- **EWMH / NetWM (`floria.xcb.ewmh.pas`)**: Desktop integration (`_NET_SUPPORTED`, `_NET_CLIENT_LIST`, `_NET_ACTIVE_WINDOW`, window types, window states, and struts).
 - **RandR Multi-Monitor (`floria.xcb.randr.pas`)**: Dynamic screen resources, CRTCs, outputs, resolutions, and multi-display management.
 - **XRender 2D Compositing (`floria.xcb.render.pas`)**: Hardware-accelerated alpha blending, picture formats, geometric primitives, and glyph sets.
 - **Shared Memory (`floria.xcb.shm.pas`)**: Zero-copy XSHM framebuffers for blitting software-rendered pixel buffers directly to the X server.
 - **Non-Rectangular Windows (`floria.xcb.shape.pas`)**: Window shaping masks for rounded corners, shaped titlebars, and custom window borders.
-- **XFixes (`floria.xcb.xfixes.pas`)**: Modern cursor visibility, pointer tracking, and server-side damage/region handling.
-- **Cursor & Keysyms (`floria.xcb.cursor.pas`, `floria.xcb.keysyms.pas`, `floria.x11.keysym.pas`)**: Themed cursor loading and comprehensive hardware keycode-to-keysym translation.
+- **XFixes (`floria.xcb.xfixes.pas`)**: Cursor visibility, pointer tracking, and server-side damage/region handling.
+- **Cursor & Keysyms (`floria.xcb.cursor.pas`, `floria.xcb.keysyms.pas`, `floria.xcb.keysymdefs.pas`)**: Themed cursor loading and hardware keycode-to-keysym translation.
 - **WM Framework (`floria.xcb.wm.pas`)**: Reparenting frame geometry, virtual workspaces, titlebar drag interaction, and client window lifecycle.
 
 ---
@@ -78,32 +101,33 @@ A complete Pascal binding suite for XCB with **zero dependencies on legacy Xlib*
 ### 3. XML & SVG 1.1 Vector Graphics Subsystem (`Floria.XML.*`, `Floria.SVG.*`)
 
 - **Pure Pascal XML 1.0 Parser**: Streaming tokenizer, DOM tree, entity encoding/decoding, and `ICSSElement` bridge for CSS styling.
-- **SVG Scene Graph**: Full SVG DOM with `<path>`, `<rect>`, `<circle>`, `<ellipse>`, `<line>`, `<polygon>`, `<g>`, `<defs>`, and `<use>`.
-- **Affine Transforms & Path Math**: 2D transform matrices, SVG compact path tokenizer, Bézier curves, arc decomposition, and linear/radial gradients.
-- **Vector Rasterizer (`floria.svg.rasterizer.pas`)**: Converts SVG DOM trees directly onto anti-aliased 32-bit pixel surfaces using AggPas.
+- **SVG Scene Graph**: SVG DOM with `<path>`, `<rect>`, `<circle>`, `<ellipse>`, `<line>`, `<polygon>`, `<g>`, `<defs>`, and `<use>`.
+- **Affine Transforms & Path Math**: 2D transform matrices, SVG compact path tokenizer, Bezier curves, arc decomposition, and linear/radial gradients.
+- **Vector Rasterizer (`floria.svg.rasterizer.pas`)**: Converts SVG DOM trees directly onto anti-aliased 32-bit pixel surfaces using `Floria.Canvas.CPU`.
 
 ---
 
 ### 4. Pure Pascal Image Codecs (`Floria.Image.*`)
 
-- **Zero External C Image Libraries**: Built-in, high-speed pure Pascal readers and writers.
+- **Zero External C Image Libraries**: Built-in pure Pascal readers and writers (with dynamic `libwebp` binding option where applicable).
 - **Supported Formats**:
-  - **PNG** (`floria.image.png.pas`): Full 8-bit truecolor RGBA with deflate/zlib decompression and filter un-filtering.
+  - **PNG** (`floria.image.png.pas`): 8-bit truecolor RGBA with deflate/zlib decompression and filter un-filtering.
   - **BMP** (`floria.image.bmp.pas`): 24-bit and 32-bit BMP round-trip decoding and encoding.
   - **JPEG** (`floria.image.jpeg.pas`): Baseline JPEG parsing and marker extraction.
+  - **GIF / WebP** (`floria.image.gif.pas`, `floria.image.webp*.pas`): Animated/indexed GIF and WebP decoding/encoding.
 - **Core Image Surface (`floria.image.core.pas`)**: 32-bit BGRA pixel buffers (`TFloriaImage`), bilinear scaling, and format auto-detection.
 
 ---
 
-### 5. 2D Vector Canvas & Graphics Engine (`Floria.Canvas.Agg`, `Floria.Image.Blur`, `Floria.Font`)
+### 5. First-Party 2D Vector Canvas & Rasterizer (`Floria.Canvas.CPU`, `Floria.Raster.*`, `Floria.Font.*`)
 
-- **Anti-Grain Geometry (AggPas) Canvas**: High-fidelity sub-pixel anti-aliased lines, circles, rounded rectangles, polygons, outlines, and clipping rectangles.
-- **High-Performance Blur (`floria.image.blur.pas`)**: Multi-pass box blur with downsampling, bilinear upsampling, and rounded-corner boundary clipping.
-- **FreeType Font Engine (`floria.font.pas`)**: High-quality font loading, persistent glyph caching, stem darkening / gamma correction, and fontconfig fallback chaining.
+- **Analytic Scanline Vector Rasterizer (`Floria.Raster.*`)**: Pure Object Pascal 24.8 fixed-point scanline cell rasterizer, Bezier flattening, stroke expansion, linear/radial gradient LUT spans, and clipped/bilinear image blitting (`TFloriaCanvasCPU`).
+- **Multi-Pass Blur (`floria.image.blur.pas`)**: Box/Gaussian approximations with downsampling, bilinear upsampling, and rounded-corner boundary clipping.
+- **Dynamic FreeType Font Engine (`floria.font.pas`, `floria.font.freetype.pas`)**: Runtime loading of `libfreetype.so.6`, persistent glyph cache, gamma correction, and fontconfig fallback chaining.
 
 ---
 
-### 6. Extended Blend Modes & Physical Linear Color Pipeline (`Floria.Canvas.Blend`, `Floria.ColorSpace`)
+### 6. Extended Blend Modes & Physical Linear Color Pipeline (`Floria.Blend`, `Floria.Raster.Blend`, `Floria.ColorSpace`)
 
 - **29 W3C & Skia Blend Modes**:
   - 14 Porter-Duff & Arithmetic: `Clear`, `Src`, `Dst`, `SrcOver`, `DstOver`, `SrcIn`, `DstIn`, `SrcOut`, `DstOut`, `SrcATop`, `DstATop`, `Xor`, `Plus`, `Modulate`.
@@ -113,15 +137,15 @@ A complete Pascal binding suite for XCB with **zero dependencies on legacy Xlib*
   - Standard spaces: sRGB, Linear sRGB, Display P3, Rec. 2020, Adobe RGB (1998).
   - Transfer functions: Linear, sRGB (IEC 61966-2-1), Gamma 2.2 / 2.8, SMPTE ST 2084 PQ (HDR10), ITU-R BT.2100 HLG.
   - High-precision pixels: `TRgbaF16` (64-bit half-precision IEEE 754) and `TRgbaF32` (128-bit single-precision float).
-  - Physical linear-light compositing eliminates dark fringing around anti-aliased edges.
+  - Physical linear-light compositing avoids dark fringing around anti-aliased edges.
 
 ---
 
-### 7. Composable Filter Graph (`Floria.Canvas.Filter`)
+### 7. Composable Filter Graph (`Floria.Raster.Filter`)
 
-- **Non-Destructive Filter Tree (`floria.canvas.filter.pas`)**:
-  - `TBlurFilter`: Multi-algorithm blur supporting 3-pass Gaussian (Central Limit Theorem $O(1)$), fast Box blur, and Dual Kawase blur.
-  - `TColorMatrixFilter`: $4 \times 5$ color matrix transforms with presets for Grayscale, Invert, Sepia, Saturation, Brightness, and Contrast.
+- **Non-Destructive Filter Tree (`floria.raster.filter.pas`)**:
+  - `TBlurFilter`: 3-pass Gaussian, Box blur, and Dual Kawase blur.
+  - `TColorMatrixFilter`: 4x5 color matrix transforms with presets for Grayscale, Invert, Sepia, Saturation, Brightness, and Contrast.
   - `TDropShadowFilter`: Configurable offset, sigma blur, tint color, and composite mode.
   - `TMorphologyFilter`: Mathematical morphology operators (Dilate / Erode).
   - `TDisplacementMapFilter`: SVG `<feDisplacementMap>` sub-pixel bilinear sampling.
@@ -137,7 +161,7 @@ A complete Pascal binding suite for XCB with **zero dependencies on legacy Xlib*
   - Boolean operations: `Union`, `Difference`, `Intersect`, and `XorOp`.
   - Path offset / inflation: `Inflate` with Miter, Round, Bevel joins and Butt, Square, Round caps.
   - Simplification: Douglas-Peucker contour reduction.
-  - Two-way interop with SVG path data strings (`d="..."`) and AggPas `path_storage`.
+  - Two-way interop with SVG path data strings (`d="..."`).
 
 ---
 
@@ -163,25 +187,40 @@ A complete Pascal binding suite for XCB with **zero dependencies on legacy Xlib*
 
 - **Dynamic OpenGL / GLES Loader (`Floria.GL`)**: Pure Pascal dynamic loader via `dynlibs` (`libGLESv2.so.2` / `libGL.so.1`) and `eglGetProcAddress`.
 - **EGL Presentation Driver (`Floria.GPU.Context`)**: Native X11 EGL 1.4/1.5 context management, VSync synchronization (`eglSwapInterval`), and offscreen PBuffers.
-- **Dynamic Texture Atlas & Fallback Blob Rasterizer (`Floria.GPU.Atlas`)**: Skyline bin-packing atlas with AggPas CPU rasterization for complex vector glyphs.
+- **Dynamic Texture Atlas & Fallback Rasterizer (`Floria.GPU.Atlas`)**: Skyline bin-packing atlas with `Floria.Canvas.CPU` rasterization for complex vector glyphs.
 - **Instanced Quad & Vertex Batching (`Floria.GPU.Batch`)**: Draw-call coalescing streaming 64-byte std140-aligned vertices to GPU VBOs.
-- **AOT Precompiled Mega-Shaders (`Floria.GPU.Shaders`)**: Zero runtime JIT stutter; SDF analytical rounded rectangles, borders, box shadows, linear gradients, and in-shader clip chains.
+- **AOT Precompiled Mega-Shaders (`Floria.GPU.Shaders`)**: Zero runtime JIT compilation; SDF analytical rounded rectangles, borders, box shadows, linear gradients, and in-shader clip chains.
 - **Native GPU Path Tessellation (`Floria.GPU.Tessellator`)**: Single-pass stroke extrusion with Miter/Round/Bevel joins, ear-clipping polygon triangulation, and 1px analytic AA boundary skirts.
-- **Polymorphic GPU Canvas (`Floria.Canvas.GL`)**: Implements standard canvas operations backed directly by hardware acceleration. SVG rendering falls back to an offscreen AggPas pass; GPU paragraph and layer playback currently raise `EFloriaNotSupported` rather than failing silently (see the canvas guide).
+- **Polymorphic GPU Canvas (`Floria.Canvas.GL`)**: Implements canvas operations backed by hardware acceleration. SVG rendering uses an offscreen `Floria.Canvas.CPU` pass; GPU paragraph and layer playback raise `EFloriaNotSupported` rather than failing silently (see the canvas guide).
 
 ---
 
 ### 12. Compression & Hashing Utilities (`Floria.Compression`, `Floria.Hash`)
 
 - **Pure Pascal Compression**: Streaming BitStream, Huffman trees, Deflate, Zlib, and Gzip codecs.
-- **High-Performance Hashing**: CRC16, CRC32, CRC64, Adler32, FNV-1a, and MurmurHash3 algorithms.
+- **Hashing**: CRC16, CRC32, CRC64, Adler32, FNV-1a, and MurmurHash3 algorithms.
 
 ---
 
 ### 13. Internationalized Text Layout & Shaping (`Floria.Unicode.BiDi`, `Floria.Text.HarfBuzz`)
 
-- **Unicode Bidirectional Algorithm (UAX #9)**: Complete pure Pascal implementation handling mixed LTR and RTL scripts (Arabic, Hebrew, Persian, Latin), weak/neutral character resolution, bracket pairing, and glyph mirroring.
-- **Dynamic HarfBuzz OpenType Shaper**: Dynamically loads `libharfbuzz.so.0` via `dynlibs` (zero hard binary dependency; automatic fallback if unavailable). Accurately shapes ligatures (`liga`, `calt`), cursive Arabic connections, and complex mark placement.
+- **Unicode Bidirectional Algorithm (UAX #9)**: Pure Pascal implementation handling mixed LTR and RTL scripts (Arabic, Hebrew, Persian, Latin), weak/neutral character resolution, bracket pairing, and glyph mirroring.
+- **Dynamic HarfBuzz OpenType Shaper**: Dynamically loads `libharfbuzz.so.0` via `dynlibs` (zero hard binary dependency; automatic fallback if unavailable). Shapes ligatures (`liga`, `calt`), cursive Arabic connections, and mark placement.
+
+---
+
+### 14. Desktop GUI Toolkit (`Floria.Toolkit.*` in `floria-toolkit`)
+
+- **Windows & Backends (`Floria.Toolkit.Window`, `Floria.Toolkit.Backend.X11`, `Floria.Toolkit.Backend.EGL`)**: Native XCB windows with optional EGL/GLES2 presentation, dirty-rectangle tracking, modal dialogs, XDnD drag-and-drop, clipboard/primary selection, struts, and deadline-paced timers/event filters.
+- **Widgets & Layouts (`Floria.Toolkit.Widget.*`)**: Buttons, switches, checkboxes, radio buttons, comboboxes, segmented controls, sliders, progress bars, text labels, single/multi-line inputs, URL/path bars, notebooks, splitters, tables, treeviews, iconviews, rulers, scrubbers, flex/grid/form layouts, menus, and file/message dialogs.
+- **Bundled Icons & CSS Themes (`floria-toolkit/src/main/resources/`)**: Compiled into FPC `.res` archives (`ft_icons.res`, `ft_themes.res`) and embedded into binaries.
+
+---
+
+### 15. Declarative FTML Host (`Floria.Toolkit.FTML*` in `floria-ftml` + `tools/ftml-embed`)
+
+- **Reactive UI Runtime**: Parses FTML trees using optional dependency `floriajs`, maps declarative components to native `Floria.Toolkit.*` widgets, dispatches `on*` JavaScript signals, and hosts `TFtFTMLWindow` / `TFtFTMLForm`.
+- **Resource Embedding (`tools/ftml-embed`)**: Generates FPC `RT_RCDATA` `.res` resources (`ftml_embed --res`) or Pascal units loaded via `ReadComponentRes`.
 
 ---
 
@@ -190,30 +229,30 @@ A complete Pascal binding suite for XCB with **zero dependencies on legacy Xlib*
 ### Requirements
 
 - **Free Pascal**: FPC 3.2.0+ (recommended: FPC 3.2.3+).
-- **Pasbuild**: Free Pascal build tool (zero external Pascal package dependencies).
+- **Pasbuild**: Free Pascal build tool (no external Pascal package dependencies for core modules; `floria-ftml` requires `floriajs` installed in `~/.pasbuild/repository/`).
 - **System Libraries**: `libxcb`, `libxcb-composite`, `libxcb-damage`, `libxcb-randr`, `libxcb-render`, `libxcb-shape`, `libxcb-shm`, `libxcb-xfixes`, `libxcb-cursor`, `libxcb-keysyms`, `libxcb-icccm`, `libxcb-ewmh`, `libxcb-xinerama`, `libfreetype`, `libharfbuzz` (optional at runtime), `libEGL`, `libGLESv2` (optional at runtime for GPU acceleration).
 
 ### Build Commands
 
 ```bash
-# Compile library with Position-Independent Code
-pasbuild compile -p pic
+# Check unit manifests, umbrella exports, docs links, and tracked artifacts
+python3 scripts/check-repo.py
 
-# Run the complete test suite
-pasbuild test -p pic
+# Compile all 12 reactor modules (plus tools/ftml-embed) and install to ~/.pasbuild/repository/
+./build.sh install
 
-# Force clean build and run tests
-rm -rf target && pasbuild test -p pic
+# Run the complete reactor FPCUnit test suite across all 12 modules
+./build.sh test
 
-# Install to local package repository (~/.pasbuild/repository/)
-pasbuild install -p pic
+# Clean target artifacts across all reactor modules
+pasbuild clean
 ```
 
-The `pic` profile adds `-Cg` (Position-Independent Code). Use it for both testing and installation so downstream shared libraries such as `libft.so` can link against the installed units.
+The root build enables `-Cg` (Position-Independent Code) via the `pic` profile so downstream shared libraries (such as `libft.so` in `floria-toolkit`) can link against installed units. To build only the core umbrella without `floria-ftml` / `floriajs`, build the `florialib` module directly (`pasbuild -f florialib/project.xml install`).
 
 ### Lazarus Package
 
-Open [`florialib/src/main/pascal/florialib.lpk`](florialib/src/main/pascal/florialib.lpk) in Lazarus to compile and use `florialib` as a runtime package within Lazarus projects. Lazarus unit output is written to `target/lazarus/`.
+Open [`florialib/src/main/pascal/florialib.lpk`](florialib/src/main/pascal/florialib.lpk) in Lazarus to compile and use `florialib` within Lazarus projects. Lazarus unit output is written to `target/lazarus/`.
 
 ---
 
