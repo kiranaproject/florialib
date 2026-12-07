@@ -111,6 +111,8 @@ type
     property Window: TFtCustomWindow read FWindow;
     property InstructionLabel: TFtLabel read FInstructionLabel;
     property MessageLabel: TFtLabel read FMessageLabel;
+    property DetailsTextArea: TFtTextArea read FDetailsTextArea;
+    property BtnToggleDetails: TFtButton read FBtnToggleDetails;
     property FooterHBox: TFtHBox read FFooterHBox;
   end;
 
@@ -2391,6 +2393,8 @@ var
 begin
   if not Assigned(FWindow) then Exit;
   FDetailsExpanded := not FDetailsExpanded;
+  if Assigned(FFooterSpacer) then
+    FFooterSpacer.Visible := not FDetailsExpanded;
   if Assigned(FDetailsTextArea) then
   begin
     FDetailsTextArea.Visible := FDetailsExpanded;
@@ -2403,13 +2407,13 @@ begin
   begin
     if Assigned(FBtnToggleDetails) then
       FBtnToggleDetails.Text := 'Details ▲';
-    newH := FWindow.Height + 140;
+    newH := FWindow.Height + 160;
   end
   else
   begin
     if Assigned(FBtnToggleDetails) then
       FBtnToggleDetails.Text := 'Details ▼';
-    newH := Max(170, FWindow.Height - 140);
+    newH := Max(170, FWindow.Height - 160);
   end;
   FWindow.Resize(FWindow.Width, newH);
   FWindow.UpdateLayout();
@@ -2636,6 +2640,7 @@ begin
   begin
     detailsHBox := TFtHBox.Create(FRootVBox);
     detailsHBox.PreferredHeight := 28;
+    detailsHBox.FlexShrink := 0.0;
     detailsHBox.AlignItems := ftaiCenter;
 
     FBtnToggleDetails := TFtButton.Create(detailsHBox);
@@ -2650,8 +2655,9 @@ begin
     FDetailsTextArea.Text := FDetails;
     FDetailsTextArea.ReadOnly := True;
     FDetailsTextArea.Visible := False;
-    FDetailsTextArea.SetBounds(0, 0, contentW, 110);
-    FDetailsTextArea.PreferredHeight := 110;
+    FDetailsTextArea.SetBounds(0, 0, contentW, 140);
+    FDetailsTextArea.PreferredHeight := 140;
+    FDetailsTextArea.FlexBasis := 0.0;
     FDetailsTextArea.InlineStyle := 'font-family: monospace; font-size: 11px;';
   end;
 

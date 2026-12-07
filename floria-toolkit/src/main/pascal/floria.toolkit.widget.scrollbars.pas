@@ -328,7 +328,13 @@ procedure TFtScrollBar.MouseDown(AX, AY: Integer; AButton: Integer);
 var
   tx, ty, tw, th: Double;
 begin
-  inherited MouseDown(AX, AY, AButton);
+  { Consume button 1/3/4/5 so scrollbar clicks and wheel events do not bubble
+    to parent containers (e.g. starting text selection in TFtTextArea). }
+  if AButton in [6, 7] then
+  begin
+    inherited MouseDown(AX, AY, AButton);
+    Exit;
+  end;
 
   // Mouse wheel
   if AButton = 4 then

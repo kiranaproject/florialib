@@ -820,6 +820,16 @@ begin
     Exit;
   end;
 
+  // Ignore clicks inside the scrollbar strip, outer border gutter, or corner box
+  if (AButton in [1, 3]) and
+     ((Assigned(FVScrollBar) and FVScrollBar.Visible and (AX >= FVScrollBar.X)) or
+      (Assigned(FHScrollBar) and FHScrollBar.Visible and (AY >= FHScrollBar.Y))) then
+  begin
+    if AButton = 1 then
+      SetFocus();
+    Exit;
+  end;
+
   if AButton = 3 then
   begin
     SetFocus();

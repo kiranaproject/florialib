@@ -4341,6 +4341,9 @@ end;
 procedure TFtCanvasAndShapingTest.TestTextAreaBiDiCaretAndLines();
 var
   ta: TFtTextArea;
+  hit: TFtWidget;
+  sbX, sbY, k: Integer;
+  manyLines: string;
 begin
   ta := TFtTextArea.Create(nil);
   try
@@ -4356,6 +4359,30 @@ begin
     AssertTrue('TextArea has selection', ta.HasSelection());
     ta.ClearSelection();
     AssertFalse('TextArea selection cleared', ta.HasSelection());
+
+    // Scrollbar click/drag must not bubble to TFtTextArea and start text selection
+    manyLines := '';
+    for k := 1 to 20 do
+      manyLines := manyLines + Format('Diagnostic trace line %2.2d with enough text to overflow horizontally', [k]) + LineEnding;
+    ta.Height := 100;
+    ta.Text := manyLines;
+    ta.UpdateScrollBars();
+    AssertTrue('Vertical scrollbar visible', ta.VScrollBar.Visible);
+
+    sbX := ta.VScrollBar.X + 2;
+    sbY := ta.VScrollBar.Y + 4;
+    hit := ta.HitTest(sbX, sbY);
+    AssertTrue('HitTest hits VScrollBar', hit = ta.VScrollBar);
+    hit.MouseDown(sbX, sbY, 1);
+    hit.MouseMove(sbX, sbY + 25);
+    hit.MouseUp(sbX, sbY + 25, 1);
+    AssertFalse('Clicking/dragging scrollbar must not select text', ta.HasSelection());
+
+    // Clicking scrollbar gutter/border strip and dragging inward must not start selection
+    ta.MouseDown(ta.VScrollBar.X, ta.VScrollBar.Y + 2, 1);
+    ta.MouseMove(ta.X + 20, ta.Y + 20);
+    ta.MouseUp(ta.X + 20, ta.Y + 20, 1);
+    AssertFalse('Gutter click must not select text', ta.HasSelection());
   finally
     ta.Free();
   end;
@@ -5247,6 +5274,7 @@ end;
 procedure TFtDialogsTest.TestMessageDialogDetails();
 var
   dlg: TFtMessageDialog;
+  expandedH, expandedWinH: Integer;
 begin
   dlg := TFtMessageDialog.Create('Crash Report', 'An unhandled exception occurred.',
     'Click details for error diagnostic information.', ftmdError, ftmbOk);
@@ -5254,6 +5282,26 @@ begin
     dlg.Details := 'EAccessViolation at $00451299 in libft.so' + LineEnding + 'Stack trace: frame 0 -> frame 1';
     AssertTrue('Details not empty', dlg.Details <> '');
     AssertEquals('DialogType', Ord(ftmdError), Ord(dlg.DialogType));
+
+    dlg.BuildUI();
+    AssertFalse('Details textarea hidden initially', dlg.DetailsTextArea.Visible);
+
+    dlg.BtnToggleDetails.Click();
+    AssertTrue('Details textarea visible after clicking Details', dlg.DetailsTextArea.Visible);
+    expandedH := dlg.DetailsTextArea.Height;
+    expandedWinH := dlg.Window.Height;
+    AssertTrue('Details textarea receives full expanded space (>= 130px)', expandedH >= 130);
+
+    dlg.Window.Resize(dlg.Window.Width, expandedWinH + 160, False);
+    AssertTrue('Details textarea grows when expanded dialog height increases',
+      dlg.DetailsTextArea.Height >= expandedH + 150);
+    AssertEquals('Footer stays anchored 20px above bottom when details expanded and resized',
+      dlg.Window.Height - 20 - dlg.FooterHBox.Height, dlg.FooterHBox.Y);
+
+    dlg.BtnToggleDetails.Click();
+    AssertFalse('Details textarea hidden after collapsing Details', dlg.DetailsTextArea.Visible);
+    AssertEquals('Footer remains anchored 20px above bottom after collapse',
+      dlg.Window.Height - 20 - dlg.FooterHBox.Height, dlg.FooterHBox.Y);
   finally
     dlg.Free();
   end;
