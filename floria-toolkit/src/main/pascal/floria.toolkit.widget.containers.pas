@@ -64,12 +64,17 @@ type
     procedure InvalidateBackdropCache(); override;
     procedure Invalidate(); override;
     procedure InvalidateStyle(); override;
+    procedure WidgetDestroyed(AWidget: TFtWidget); override;
 
     procedure Draw(Canvas: TFtCanvas); override;
     procedure SetBounds(AX, AY, AW, AH: Integer); override;
     procedure UpdateLayout(); override;
     function HitTest(AX, AY: Integer): TFtWidget; override;
+    procedure MouseEnter(); override;
     procedure MouseDown(AX, AY: Integer; AButton: Integer); override;
+    procedure MouseMove(AX, AY: Integer); override;
+    procedure NotifyPointerActivity(); override;
+    procedure NotifyScrollActivity(); virtual;
     procedure InvalidateRect(AX, AY, AW, AH: Integer); override;
 
     function GetEffectiveCornerRadius(): Double; virtual;
@@ -170,6 +175,15 @@ begin
   FVScrollBar := nil;
   FHScrollBar := nil;
   inherited Destroy();
+end;
+
+procedure TFtContainer.WidgetDestroyed(AWidget: TFtWidget);
+begin
+  if AWidget = FVScrollBar then
+    FVScrollBar := nil;
+  if AWidget = FHScrollBar then
+    FHScrollBar := nil;
+  inherited WidgetDestroyed(AWidget);
 end;
 
 function TFtContainer.GetElementType(): string;
@@ -366,14 +380,14 @@ end;
 function TFtContainer.GetScrollViewportWidth(): Double;
 begin
   Result := Math.Max(0.0, Width - (FPaddingX * 2.0));
-  if Assigned(FVScrollBar) and FVScrollBar.Visible then
+  if Assigned(FVScrollBar) and FVScrollBar.Visible and (not FVScrollBar.Overlay) then
     Result := Math.Max(0.0, Result - FVScrollBar.Width - 2.0);
 end;
 
 function TFtContainer.GetScrollViewportHeight(): Double;
 begin
   Result := Math.Max(0.0, Height - (FPaddingY * 2.0));
-  if Assigned(FHScrollBar) and FHScrollBar.Visible then
+  if Assigned(FHScrollBar) and FHScrollBar.Visible and (not FHScrollBar.Overlay) then
     Result := Math.Max(0.0, Result - FHScrollBar.Height - 2.0);
 end;
 
@@ -403,7 +417,10 @@ begin
     if delta <> 0 then
       ShiftChildren(delta, 0);
     if Assigned(FHScrollBar) and FHScrollBar.Visible then
+    begin
       FHScrollBar.Value := FScrollX;
+      FHScrollBar.NotifyActivity();
+    end;
     Invalidate();
     if Assigned(FOnScroll) then
       FOnScroll(Self, FScrollX);
@@ -436,7 +453,10 @@ begin
     if delta <> 0 then
       ShiftChildren(0, delta);
     if Assigned(FVScrollBar) and FVScrollBar.Visible then
+    begin
       FVScrollBar.Value := FScrollY;
+      FVScrollBar.NotifyActivity();
+    end;
     Invalidate();
     if Assigned(FOnScroll) then
       FOnScroll(Self, FScrollY);
@@ -600,9 +620,9 @@ var
 begin
   vBarW := 0.0;
   hBarH := 0.0;
-  if Assigned(FVScrollBar) and FVScrollBar.Visible then
+  if Assigned(FVScrollBar) and FVScrollBar.Visible and (not FVScrollBar.Overlay) then
     vBarW := FVScrollBar.Width + 2.0;
-  if Assigned(FHScrollBar) and FHScrollBar.Visible then
+  if Assigned(FHScrollBar) and FHScrollBar.Visible and (not FHScrollBar.Overlay) then
     hBarH := FHScrollBar.Height + 2.0;
 
   AX := X + FPaddingX;
@@ -665,9 +685,9 @@ var
 begin
   vBarW := 0.0;
   hBarH := 0.0;
-  if Assigned(FVScrollBar) and FVScrollBar.Visible then
+  if Assigned(FVScrollBar) and FVScrollBar.Visible and (not FVScrollBar.Overlay) then
     vBarW := FVScrollBar.Width + 2.0;
-  if Assigned(FHScrollBar) and FHScrollBar.Visible then
+  if Assigned(FHScrollBar) and FHScrollBar.Visible and (not FHScrollBar.Overlay) then
     hBarH := FHScrollBar.Height + 2.0;
 
   bw := 0.0;
@@ -701,7 +721,7 @@ begin
 
   RecalculateContentSize();
 
-  barThickness := 9.0;
+  barThickness := 10.0;
   viewW := Math.Max(0.0, Width - (FPaddingX * 2.0));
   viewH := Math.Max(0.0, Height - (FPaddingY * 2.0));
 
@@ -725,19 +745,19 @@ begin
     ftsbmAutoBoth:
     begin
       vNeeded := FContentHeight > viewH;
-      if vNeeded then
+      if vNeeded and (not FVScrollBar.Overlay) then
         hNeeded := FContentWidth > (viewW - barThickness - 2.0)
       else
         hNeeded := FContentWidth > viewW;
 
-      if hNeeded and not vNeeded then
+      if hNeeded and (not vNeeded) and (not FHScrollBar.Overlay) then
         vNeeded := FContentHeight > (viewH - barThickness - 2.0);
     end;
   end;
 
-  if vNeeded then
+  if vNeeded and (not FVScrollBar.Overlay) then
     viewW := Math.Max(0.0, viewW - barThickness - 2.0);
-  if hNeeded then
+  if hNeeded and (not FHScrollBar.Overlay) then
     viewH := Math.Max(0.0, viewH - barThickness - 2.0);
 
   if FVScrollBar.Visible <> vNeeded then
@@ -1125,6 +1145,31 @@ begin
   // Otherwise check container bounds
   if (AX >= X) and (AX <= X + Width) and (AY >= Y) and (AY <= Y + Height) then
     Result := Self;
+end;
+
+procedure TFtContainer.NotifyScrollActivity();
+begin
+  if Assigned(FVScrollBar) and FVScrollBar.Visible then
+    FVScrollBar.NotifyActivity();
+  if Assigned(FHScrollBar) and FHScrollBar.Visible then
+    FHScrollBar.NotifyActivity();
+end;
+
+procedure TFtContainer.NotifyPointerActivity();
+begin
+  NotifyScrollActivity();
+end;
+
+procedure TFtContainer.MouseEnter();
+begin
+  inherited MouseEnter();
+  NotifyScrollActivity();
+end;
+
+procedure TFtContainer.MouseMove(AX, AY: Integer);
+begin
+  inherited MouseMove(AX, AY);
+  NotifyScrollActivity();
 end;
 
 procedure TFtContainer.MouseDown(AX, AY: Integer; AButton: Integer);

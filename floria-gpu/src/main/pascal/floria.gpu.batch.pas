@@ -106,7 +106,7 @@ type
 
     procedure EmitTexturedRect(const ARect, ATexRect: TRectD; ATextureID: Cardinal;
                               AOpacity: Double = 1.0; ABlendMode: TFloriaBlendMode = fbmSrcOver;
-                              AClipIndex: Integer = -1);
+                              AClipIndex: Integer = -1; APremultiplied: Boolean = False);
 
     procedure EmitGlyphRect(const ARect, ATexRect: TRectD; ATextureID: Cardinal;
                             const AColor: TBgraPixel; AOpacity: Double = 1.0;
@@ -291,7 +291,7 @@ end;
 
 procedure TFloriaRenderBatch.EmitTexturedRect(const ARect, ATexRect: TRectD; ATextureID: Cardinal;
                                              AOpacity: Double = 1.0; ABlendMode: TFloriaBlendMode = fbmSrcOver;
-                                             AClipIndex: Integer = -1);
+                                             AClipIndex: Integer = -1; APremultiplied: Boolean = False);
 var
   V: array[0..3] of TFloriaGPUVertex;
   I: Integer;
@@ -310,6 +310,8 @@ begin
     V[I].LocalW    := ARect.Width;
     V[I].LocalH    := ARect.Height;
     V[I].ClipIndex := AClipIndex;
+    if APremultiplied then
+      V[I].ExtraParam2 := 1.0;
   end;
 
   // Top-Left

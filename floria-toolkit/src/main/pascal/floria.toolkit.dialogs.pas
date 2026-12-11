@@ -199,6 +199,7 @@ type
     { Cached icon bitmaps }
     FIconCache:          TStringList;
     FPlaceIcons:         array[TFtPlaceIconKind] of TFloriaImage;
+    FPlaceIconsDark:     array[TFtPlaceIconKind] of TFloriaImage;
     FPlaceIconsSelected: array[TFtPlaceIconKind] of TFloriaImage;
 
     procedure InitIcons();
@@ -552,6 +553,7 @@ begin
   for k := Low(TFtPlaceIconKind) to High(TFtPlaceIconKind) do
   begin
     FPlaceIcons[k] := FtGetIconBitmap(PLACE_ICON_NAMES[k], 16, 16, False);
+    FPlaceIconsDark[k] := FtGetIconBitmap(PLACE_ICON_NAMES[k], 16, 16, True);
     FPlaceIconsSelected[k] := FtGetIconBitmap(PLACE_ICON_NAMES[k] + '-white', 16, 16, False);
   end;
 end;
@@ -571,6 +573,7 @@ begin
   for k := Low(TFtPlaceIconKind) to High(TFtPlaceIconKind) do
   begin
     if Assigned(FPlaceIcons[k]) then FreeAndNil(FPlaceIcons[k]);
+    if Assigned(FPlaceIconsDark[k]) then FreeAndNil(FPlaceIconsDark[k]);
     if Assigned(FPlaceIconsSelected[k]) then FreeAndNil(FPlaceIconsSelected[k]);
   end;
 end;
@@ -1095,6 +1098,7 @@ var
     node := FPlacesTree.AddNode(ALabel, AParent);
     node.Expanded := True;
     node.Icon := FPlaceIcons[AKind];
+    node.IconDark := FPlaceIconsDark[AKind];
     node.IconSelected := FPlaceIconsSelected[AKind];
     GetMem(pathBuf, Length(APath) + 1);
     Move(Pointer(APath)^, pathBuf^, Length(APath));

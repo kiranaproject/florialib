@@ -22,6 +22,7 @@ type
     FTag: Integer;
     FExpanded: Boolean;
     FIcon: TFloriaImage;
+    FIconDark: TFloriaImage;
     FIconSelected: TFloriaImage;
     FIsHeader: Boolean;
     FParent: TFtTreeNode;
@@ -48,6 +49,7 @@ type
     property Tag: Integer read FTag write FTag;
     property Expanded: Boolean read FExpanded write FExpanded;
     property Icon: TFloriaImage read FIcon write FIcon;
+    property IconDark: TFloriaImage read FIconDark write FIconDark;
     property IconSelected: TFloriaImage read FIconSelected write FIconSelected;
     property IsHeader: Boolean read FIsHeader write SetIsHeader;
     property Parent: TFtTreeNode read FParent;
@@ -117,6 +119,7 @@ begin
   FTag := 0;
   FExpanded := False;
   FIcon := nil;
+  FIconDark := nil;
   FIconSelected := nil;
   FIsHeader := False;
   FChildren := TFPList.Create();
@@ -131,6 +134,7 @@ begin
   FChildren.Clear();
   FreeAndNil(FChildren);
   FIcon := nil;
+  FIconDark := nil;
   FIconSelected := nil;
   inherited Destroy();
 end;
@@ -367,9 +371,9 @@ var
 begin
   vBarW := 0.0;
   hBarH := 0.0;
-  if Assigned(FVScrollBar) and FVScrollBar.Visible then
+  if Assigned(FVScrollBar) and FVScrollBar.Visible and (not FVScrollBar.Overlay) then
     vBarW := FVScrollBar.Width + 2.0;
-  if Assigned(FHScrollBar) and FHScrollBar.Visible then
+  if Assigned(FHScrollBar) and FHScrollBar.Visible and (not FHScrollBar.Overlay) then
     hBarH := FHScrollBar.Height + 2.0;
 
   bw := 0.0;
@@ -439,7 +443,7 @@ begin
   accent := theme.GetAccentColor();
 
   vBarW := 0.0;
-  if Assigned(FVScrollBar) and FVScrollBar.Visible then
+  if Assigned(FVScrollBar) and FVScrollBar.Visible and (not FVScrollBar.Overlay) then
     vBarW := FVScrollBar.Width + 2.0;
 
   for i := 0 to FVisibleNodes.Count - 1 do
@@ -527,8 +531,17 @@ begin
     end;
 
     // Node icon & text
-    if (isSelected or theme.DarkMode) and Assigned(node.IconSelected) then
+    if isSelected and Assigned(node.IconSelected) then
       curIcon := node.IconSelected
+    else if theme.DarkMode then
+    begin
+      if Assigned(node.IconDark) then
+        curIcon := node.IconDark
+      else if Assigned(node.IconSelected) then
+        curIcon := node.IconSelected
+      else
+        curIcon := node.Icon;
+    end
     else
       curIcon := node.Icon;
 

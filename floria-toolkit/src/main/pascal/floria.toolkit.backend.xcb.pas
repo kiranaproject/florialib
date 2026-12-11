@@ -17,11 +17,14 @@ type
   TFtEventFilterEvent = Floria.Toolkit.Backend.X11.TFtEventFilterEvent;
   TFtTickProc = Floria.Toolkit.Backend.X11.TFtTickProc;
   TFtTickEvent = Floria.Toolkit.Backend.X11.TFtTickEvent;
+  TFtRuntimeTickEvent = Floria.Toolkit.Backend.X11.TFtRuntimeTickEvent;
 
 procedure FtRegisterEventFilter(AFilter: TFtEventFilterFunc); overload;
 procedure FtRegisterEventFilter(AFilter: TFtEventFilterEvent); overload;
 procedure FtSetTickCallback(ACallback: TFtTickProc); overload;
 procedure FtSetTickCallback(ACallback: TFtTickEvent); overload;
+procedure FtRegisterRuntimeTick(ACallback: TFtRuntimeTickEvent);
+procedure FtUnregisterRuntimeTick(ACallback: TFtRuntimeTickEvent);
 
 implementation
 
@@ -43,6 +46,16 @@ end;
 procedure FtSetTickCallback(ACallback: TFtTickEvent);
 begin
   Floria.Toolkit.Backend.X11.FtSetTickCallback(ACallback);
+end;
+
+procedure FtRegisterRuntimeTick(ACallback: TFtRuntimeTickEvent);
+begin
+  Floria.Toolkit.Backend.X11.FtRegisterRuntimeTick(ACallback);
+end;
+
+procedure FtUnregisterRuntimeTick(ACallback: TFtRuntimeTickEvent);
+begin
+  Floria.Toolkit.Backend.X11.FtUnregisterRuntimeTick(ACallback);
 end;
 
 end.

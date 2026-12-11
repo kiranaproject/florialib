@@ -57,6 +57,7 @@ type
     procedure TestCanvasGLDrawPath;
     procedure TestEnvironmentRequirements;
     procedure TestGPUAtlasHashTextCache;
+    procedure TestGPUPremultipliedTextureBlending;
   end;
 
 implementation
@@ -1001,6 +1002,57 @@ begin
     AssertEquals('Cached Rect.Top matches', Alloc1.Rect.Top, Alloc2.Rect.Top);
   finally
     Atlas.Free();
+  end;
+end;
+
+procedure TFloriaGPUTest.TestGPUPremultipliedTextureBlending;
+var
+  Batch: TFloriaRenderBatch;
+  Ctx: TFloriaGPUContext;
+  Renderer: TFloriaGPURenderer;
+  Img: TFloriaImage;
+  pix: array[0..3] of Byte;
+begin
+  Batch := TFloriaRenderBatch.Create();
+  try
+    Batch.EmitTexturedRect(RectD(0, 0, 10, 10), RectD(0, 0, 1, 1), 1, 1.0, fbmSrcOver, -1, True);
+    AssertEquals('Premultiplied flag sets ExtraParam2=1', 1.0, Batch.Vertices[0].ExtraParam2, 1e-4);
+    Batch.EmitTexturedRect(RectD(20, 0, 30, 10), RectD(0, 0, 1, 1), 2, 1.0, fbmSrcOver, -1, False);
+    AssertEquals('Straight alpha keeps ExtraParam2=0', 0.0, Batch.Vertices[6].ExtraParam2, 1e-4);
+  finally
+    Batch.Free();
+  end;
+
+  Ctx := FloriaCreateGPUOffscreenContext(32, 32);
+  if Assigned(Ctx) then
+  begin
+    Img := TFloriaImage.Create(8, 8);
+    try
+      // 50% coverage premultiplied white: BGRA = (128, 128, 128, 128)
+      Img.Clear(128, 128, 128, 128);
+      Img.IsPremultiplied := True;
+
+      Renderer := TFloriaGPURenderer.Create(Ctx);
+      try
+        Renderer.BeginFrame(32, 32);
+        Renderer.OnClear(BgraPixel(32, 32, 32, 255));
+        Renderer.OnDrawImage(Img, RectD(8, 8, 16, 16), RectD(0, 0, 8, 8), 1.0);
+        Renderer.EndFrame();
+
+        if Assigned(Ctx.GL) and Assigned(Ctx.GL.ReadPixels) then
+        begin
+          FillChar(pix, SizeOf(pix), 0);
+          Ctx.GL.ReadPixels(12, 20, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, @pix[0]);
+          // Expected ~144 = round(128 + 32*(1 - 128/255)), NOT ~80 from double premul
+          AssertTrue('Offscreen premul white over dark yields >= 130 (got ' + IntToStr(pix[0]) + ')', pix[0] >= 130);
+        end;
+      finally
+        Renderer.Free();
+      end;
+    finally
+      Img.Free();
+      Ctx.Free();
+    end;
   end;
 end;
 

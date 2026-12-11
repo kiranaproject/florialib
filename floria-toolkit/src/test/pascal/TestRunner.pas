@@ -118,6 +118,7 @@ type
     procedure TestSegmentedControl();
     procedure TestPopupMenuCanvasRendering();
     procedure TestMainMenuResizesWithWindow();
+    procedure TestOverlayScrollBarFadeAndHover();
   end;
 
   TFtSvgTest = class(TTestCase)
@@ -3915,6 +3916,93 @@ begin
   end;
 end;
 
+procedure TFtDesktopWidgetsTest.TestOverlayScrollBarFadeAndHover();
+var
+  cont: TFtContainer;
+  sb: TFtScrollBar;
+  tMs: QWord;
+  nextDelay, stepCount: Integer;
+  tx, ty, twThin, twThick, th, rx, ry, rw, rh, rrad: Double;
+  keepActive: Boolean;
+begin
+  cont := TFtContainer.Create(nil);
+  try
+    cont.SetBounds(0, 0, 240, 160);
+    cont.ScrollBarMode := ftsbmVerticalOnly;
+    cont.SetContentSize(200, 600);
+    sb := cont.VScrollBar;
+    AssertNotNull('Container has VScrollBar', sb);
+    AssertTrue('VScrollBar visible when content overflows', sb.Visible);
+    AssertTrue('Overlay scrollbar auto-hides by default', sb.AutoHide);
+    AssertTrue('Overlay scrollbar floats over content by default', sb.Overlay);
+    AssertEquals('Floating overlay preserves full viewport width', 240.0, cont.GetScrollViewportWidth(), 0.01);
+    cont.GetRenderArea(rx, ry, rw, rh, rrad);
+    AssertEquals('Floating overlay preserves full render area width', 240.0, rw, 0.01);
+
+    sb.Overlay := False;
+    AssertTrue('Non-overlay mode reserves gutter width', cont.GetScrollViewportWidth() < 235.0);
+    sb.Overlay := True;
+    AssertEquals('Re-enabling overlay restores full viewport width', 240.0, cont.GetScrollViewportWidth(), 0.01);
+    AssertEquals('Initial scrollbar shows at full opacity', 1.0, sb.FadeOpacity, 1e-4);
+    AssertEquals('Initial scrollbar starts thin (HoverProgress=0)', 0.0, sb.HoverProgress, 1e-4);
+
+    sb.GetThumbRect(tx, ty, twThin, th);
+    AssertEquals('Thin pill width is 3.5', 3.5, twThin, 0.01);
+
+    // Advance past 1000ms hold and 280ms fade-out
+    tMs := GetTickCount64() + 1200;
+    stepCount := 0;
+    repeat
+      Inc(tMs, 16);
+      keepActive := sb.StepAnimation(tMs, nextDelay);
+      Inc(stepCount);
+    until (not keepActive) or (stepCount > 100);
+    AssertFalse('Fade-out completes cleanly', keepActive);
+    AssertEquals('Fade-out brings FadeOpacity to 0', 0.0, sb.FadeOpacity, 1e-4);
+
+    // Moving pointer inside container wakes thin scrollbar with fade-in
+    cont.MouseMove(60, 60);
+    tMs := GetTickCount64();
+    for stepCount := 1 to 15 do
+    begin
+      Inc(tMs, 16);
+      sb.StepAnimation(tMs, nextDelay);
+    end;
+    AssertEquals('Container MouseMove fades scrollbar to 1.0', 1.0, sb.FadeOpacity, 1e-4);
+    AssertEquals('Container MouseMove keeps scrollbar thin', 0.0, sb.HoverProgress, 1e-4);
+
+    // Hovering scrollbar area thickens thumb and prevents fade-out
+    sb.MouseEnter();
+    AssertTrue('Hovering scrollbar sets Hovered=True', sb.Hovered);
+    for stepCount := 1 to 15 do
+    begin
+      Inc(tMs, 16);
+      sb.StepAnimation(tMs, nextDelay);
+    end;
+    AssertEquals('Scrollbar HoverProgress reaches 1.0', 1.0, sb.HoverProgress, 1e-4);
+    sb.GetThumbRect(tx, ty, twThick, th);
+    AssertTrue('Hovered pill is thicker than thin pill', twThick > twThin + 3.0);
+    AssertEquals('Hovered pill width expands to 8.0', 8.0, twThick, 0.01);
+
+    // Advancing well past hold duration must keep hovered scrollbar visible
+    Inc(tMs, 3000);
+    sb.StepAnimation(tMs, nextDelay);
+    AssertEquals('Hovered scrollbar stays visible past hold', 1.0, sb.FadeOpacity, 1e-4);
+
+    // Leaving scrollbar shrinks back to thin and fades out after hold
+    sb.MouseLeave();
+    AssertFalse('MouseLeave clears Hovered', sb.Hovered);
+    for stepCount := 1 to 15 do
+    begin
+      Inc(tMs, 16);
+      sb.StepAnimation(tMs, nextDelay);
+    end;
+    AssertEquals('Leaving scrollbar shrinks HoverProgress back to 0', 0.0, sb.HoverProgress, 1e-4);
+  finally
+    cont.Free();
+  end;
+end;
+
 { TFtEGLBackendTest }
 
 procedure TFtEGLBackendTest.HandleGLDraw(Sender: TObject; AWidth, AHeight: Integer);
@@ -5389,8 +5477,10 @@ begin
       AssertTrue('Computer is header', compNode.IsHeader);
       AssertTrue('Computer place node has Icon', compNode.ChildCount > 0);
       AssertNotNull('Place node Icon assigned', compNode.Children[0].Icon);
+      AssertNotNull('Place node IconDark assigned', compNode.Children[0].IconDark);
       AssertNotNull('Place node IconSelected assigned', compNode.Children[0].IconSelected);
       AssertTrue('Place node IconSelected differs from Icon', compNode.Children[0].IconSelected <> compNode.Children[0].Icon);
+      AssertTrue('Place node IconDark differs from IconSelected', compNode.Children[0].IconDark <> compNode.Children[0].IconSelected);
       AssertEquals('Last section Devices', 'Devices', devNode.Text);
       AssertTrue('Devices is header', devNode.IsHeader);
 

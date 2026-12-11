@@ -84,6 +84,8 @@ type
     procedure RegisterEventFilter(AFilter: TFtEventFilterFunc); overload;
     procedure RegisterEventFilter(AFilter: TFtEventFilterEvent); overload;
     procedure ClearEventFilter();
+    class procedure RegisterRuntimeTick(ACallback: TFtRuntimeTickEvent);
+    class procedure UnregisterRuntimeTick(ACallback: TFtRuntimeTickEvent);
     function  X11Connection(): Pxcb_connection_t;
     function  X11Screen(): Pxcb_screen_t;
     function  X11KeySymbols(): Pxcb_key_symbols_t;
@@ -256,6 +258,16 @@ end;
 procedure TFtApp.RegisterEventFilter(AFilter: TFtEventFilterEvent);
 begin
   FtRegisterEventFilter(AFilter);
+end;
+
+class procedure TFtApp.RegisterRuntimeTick(ACallback: TFtRuntimeTickEvent);
+begin
+  FtRegisterRuntimeTick(ACallback);
+end;
+
+class procedure TFtApp.UnregisterRuntimeTick(ACallback: TFtRuntimeTickEvent);
+begin
+  FtUnregisterRuntimeTick(ACallback);
 end;
 
 procedure TFtApp.ClearEventFilter();

@@ -984,7 +984,7 @@ end;
 function TFtTable.GetScrollViewportHeight(): Double;
 begin
   Result := Math.Max(0.0, Height - FHeaderHeight - (FPaddingY * 2.0));
-  if Assigned(FHScrollBar) and FHScrollBar.Visible then
+  if Assigned(FHScrollBar) and FHScrollBar.Visible and (not FHScrollBar.Overlay) then
     Result := Math.Max(0.0, Result - FHScrollBar.Height - 2.0);
 end;
 
@@ -1011,7 +1011,7 @@ var
 begin
   if (not Assigned(FVScrollBar)) or (not Assigned(FHScrollBar)) then Exit;
 
-  barThickness := 9.0;
+  barThickness := 10.0;
   viewW := Math.Max(0.0, Width - (FPaddingX * 2.0));
   viewH := Math.Max(0.0, Height - FHeaderHeight - (FPaddingY * 2.0));
 
@@ -1035,19 +1035,19 @@ begin
     ftsbmAutoBoth:
     begin
       vNeeded := FContentHeight > viewH;
-      if vNeeded then
+      if vNeeded and (not FVScrollBar.Overlay) then
         hNeeded := FContentWidth > (viewW - barThickness - 2.0)
       else
         hNeeded := FContentWidth > viewW;
 
-      if hNeeded and not vNeeded then
+      if hNeeded and (not vNeeded) and (not FHScrollBar.Overlay) then
         vNeeded := FContentHeight > (viewH - barThickness - 2.0);
     end;
   end;
 
-  if vNeeded then
+  if vNeeded and (not FVScrollBar.Overlay) then
     viewW := Math.Max(0.0, viewW - barThickness - 2.0);
-  if hNeeded then
+  if hNeeded and (not FHScrollBar.Overlay) then
     viewH := Math.Max(0.0, viewH - barThickness - 2.0);
 
   // Configure scrollbars before clamping so SetScrollX/SetScrollY see updated visibility
@@ -1258,11 +1258,11 @@ begin
   bodyY := Y + FHeaderHeight;
 
   vBarW := 0.0;
-  if Assigned(FVScrollBar) and FVScrollBar.Visible then
+  if Assigned(FVScrollBar) and FVScrollBar.Visible and (not FVScrollBar.Overlay) then
     vBarW := FVScrollBar.Width + 2.0;
 
   hBarH := 0.0;
-  if Assigned(FHScrollBar) and FHScrollBar.Visible then
+  if Assigned(FHScrollBar) and FHScrollBar.Visible and (not FHScrollBar.Overlay) then
     hBarH := FHScrollBar.Height + 2.0;
 
   if FDrawFrame then

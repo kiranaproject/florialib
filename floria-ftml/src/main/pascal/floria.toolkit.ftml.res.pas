@@ -43,6 +43,16 @@ function FindFTMLResource(const AName: string; out AResource: TFtFTMLResource): 
   the name is unknown. }
 function EmbeddedFTMLSource(const AName: string; out ASource, AFileName: string): Boolean;
 
+{ Normalize a resource path using forward slashes and collapsed '.'/'..' segments. }
+function NormalizeFTMLResourcePath(const APath: string): string;
+
+{ Look up an embedded .ftml or .js/.mjs resource by relative path (case-sensitive
+  path match first, then case-insensitive fallback on FileName/Name). }
+function EmbeddedFTMLSourceByPath(const APath: string; out ASource, AResolvedPath: string): Boolean;
+
+{ Populate APaths with embedded .ftml file paths matching directory ADirPath. }
+function ListEmbeddedFTMLDir(const ADirPath: string; APaths: TStrings): Boolean;
+
 { List every registered form name (sorted, one per line). }
 function EmbeddedFTMLNames: string;
 
@@ -116,6 +126,123 @@ begin
   if res.Size > 0 then
     Move(res.Data^, ASource[1], res.Size);
   AFileName := res.FileName;
+end;
+
+function NormalizeFTMLResourcePath(const APath: string): string;
+var
+  s, seg: string;
+  parts: TStringList;
+  i, p: Integer;
+begin
+  s := StringReplace(Trim(APath), '\', '/', [rfReplaceAll]);
+  if s = '' then Exit('');
+
+  parts := TStringList.Create();
+  try
+    p := 1;
+    while p <= Length(s) do
+    begin
+      i := p;
+      while (i <= Length(s)) and (s[i] <> '/') do
+        Inc(i);
+      seg := Copy(s, p, i - p);
+      if (seg = '') or (seg = '.') then
+      begin
+        { skip empty and '.' segments }
+      end
+      else if seg = '..' then
+      begin
+        if (parts.Count > 0) and (parts[parts.Count - 1] <> '..') then
+          parts.Delete(parts.Count - 1)
+        else
+          parts.Add('..');
+      end
+      else
+        parts.Add(seg);
+      p := i + 1;
+    end;
+
+    Result := '';
+    for i := 0 to parts.Count - 1 do
+    begin
+      if i > 0 then Result := Result + '/';
+      Result := Result + parts[i];
+    end;
+  finally
+    parts.Free();
+  end;
+end;
+
+function EmbeddedFTMLSourceByPath(const APath: string; out ASource, AResolvedPath: string): Boolean;
+var
+  norm, resFile: string;
+  i: Integer;
+  res: PFtFTMLResource;
+begin
+  ASource := '';
+  AResolvedPath := '';
+  Result := False;
+  if (GResources = nil) or (APath = '') then Exit;
+
+  norm := NormalizeFTMLResourcePath(APath);
+  for i := 0 to GResources.Count - 1 do
+  begin
+    res := PFtFTMLResource(GResources.Objects[i]);
+    resFile := NormalizeFTMLResourcePath(res^.FileName);
+    if (resFile = norm) or SameText(resFile, norm) then
+    begin
+      SetLength(ASource, res^.Size);
+      if res^.Size > 0 then
+        Move(res^.Data^, ASource[1], res^.Size);
+      AResolvedPath := resFile;
+      Exit(True);
+    end;
+  end;
+
+  if EmbeddedFTMLSource(norm, ASource, resFile) then
+  begin
+    AResolvedPath := NormalizeFTMLResourcePath(resFile);
+    if AResolvedPath = '' then
+      AResolvedPath := norm;
+    Exit(True);
+  end;
+end;
+
+function ListEmbeddedFTMLDir(const ADirPath: string; APaths: TStrings): Boolean;
+var
+  normDir, prefix, resFile: string;
+  i: Integer;
+  res: PFtFTMLResource;
+begin
+  Result := False;
+  if (GResources = nil) or (APaths = nil) then Exit;
+
+  normDir := NormalizeFTMLResourcePath(ADirPath);
+  if normDir = '' then
+    prefix := ''
+  else
+    prefix := normDir + '/';
+
+  for i := 0 to GResources.Count - 1 do
+  begin
+    res := PFtFTMLResource(GResources.Objects[i]);
+    resFile := NormalizeFTMLResourcePath(res^.FileName);
+    if (LowerCase(ExtractFileExt(resFile)) = '.ftml') and
+       ((prefix = '') or (Pos(LowerCase(prefix), LowerCase(resFile)) = 1)) then
+    begin
+      { Direct child inside directory (no further '/') }
+      if (prefix <> '') and (Pos('/', Copy(resFile, Length(prefix) + 1, MaxInt)) = 0) then
+      begin
+        APaths.Add(resFile);
+        Result := True;
+      end
+      else if (prefix = '') and (Pos('/', resFile) = 0) then
+      begin
+        APaths.Add(resFile);
+        Result := True;
+      end;
+    end;
+  end;
 end;
 
 function EmbeddedFTMLNames: string;

@@ -5,7 +5,7 @@ unit Floria.Toolkit.Theme;
 interface
 
 uses
-  SysUtils, Classes, Types, Floria.Canvas.CPU, Floria.Toolkit.Canvas, Floria.Toolkit.Types, Floria.Font;
+  SysUtils, Classes, Types, Math, Floria.Canvas.CPU, Floria.Toolkit.Canvas, Floria.Toolkit.Types, Floria.Font;
 
 type
   { Button interactive states }
@@ -314,23 +314,23 @@ const
     '    color: #f1f5f9;' + LineEnding +
     '}' + LineEnding +
     'scrollbar {' + LineEnding +
-    '    background-color: #f0f2f5;' + LineEnding +
-    '    color: #cbd5e1;' + LineEnding +
-    '    border-radius: 3px;' + LineEnding +
+    '    background-color: rgba(15, 23, 42, 0.08);' + LineEnding +
+    '    color: rgba(15, 23, 42, 0.34);' + LineEnding +
+    '    border-radius: 9999px;' + LineEnding +
     '    transition: all 150ms ease;' + LineEnding +
     '}' + LineEnding +
     'scrollbar:hover {' + LineEnding +
-    '    color: #94a3b8;' + LineEnding +
+    '    color: rgba(15, 23, 42, 0.56);' + LineEnding +
     '}' + LineEnding +
     'scrollbar:active {' + LineEnding +
-    '    color: #64748b;' + LineEnding +
+    '    color: rgba(15, 23, 42, 0.74);' + LineEnding +
     '}' + LineEnding +
     'scrollbar.dark {' + LineEnding +
-    '    background-color: #18181b;' + LineEnding +
-    '    color: #3f3f46;' + LineEnding +
+    '    background-color: rgba(255, 255, 255, 0.08);' + LineEnding +
+    '    color: rgba(255, 255, 255, 0.30);' + LineEnding +
     '}' + LineEnding +
     'scrollbar.dark:hover {' + LineEnding +
-    '    color: #52525b;' + LineEnding +
+    '    color: rgba(255, 255, 255, 0.52);' + LineEnding +
     '}' + LineEnding +
     'menu {' + LineEnding +
     '    background-color: #ffffff;' + LineEnding +
@@ -1032,27 +1032,34 @@ procedure TFtTheme.DrawScrollBar(Canvas: TFtCanvas; X, Y, W, H: Double;
                                 CustomRadius: Double);
 var
   trackCol, thumbCol: TFtRgbColor;
-  rad: Double;
+  rad, trackRad, trackAlpha, thumbAlpha: Double;
 begin
-  if CustomRadius >= 0.0 then rad := CustomRadius else rad := 3.0;
+  rad := Min(ThumbW, ThumbH) * 0.5;
+  if (CustomRadius >= 0.0) and (CustomRadius < rad) then
+    rad := CustomRadius;
+  trackRad := Min(W, H) * 0.5;
   trackCol := GetScrollBarTrackColor();
   thumbCol := GetScrollBarThumbColor();
 
   if Dragging then
   begin
-    thumbCol.R := thumbCol.R * 0.8;
-    thumbCol.G := thumbCol.G * 0.8;
-    thumbCol.B := thumbCol.B * 0.8;
+    thumbAlpha := 0.85;
+    trackAlpha := 0.25;
   end
   else if Hovered then
   begin
-    thumbCol.R := thumbCol.R * 0.9;
-    thumbCol.G := thumbCol.G * 0.9;
-    thumbCol.B := thumbCol.B * 0.9;
+    thumbAlpha := 0.72;
+    trackAlpha := 0.18;
+  end
+  else
+  begin
+    thumbAlpha := 0.50;
+    trackAlpha := 0.0;
   end;
 
-  Canvas.DrawRect(Round(X), Round(Y), Round(W), Round(H), trackCol.R, trackCol.G, trackCol.B);
-  Canvas.DrawRoundedRect(ThumbX, ThumbY, ThumbW, ThumbH, rad, thumbCol.R, thumbCol.G, thumbCol.B);
+  if trackAlpha > 0.005 then
+    Canvas.DrawRoundedRect(X, Y, W, H, trackRad, trackCol.R, trackCol.G, trackCol.B, trackAlpha);
+  Canvas.DrawRoundedRect(ThumbX, ThumbY, ThumbW, ThumbH, rad, thumbCol.R, thumbCol.G, thumbCol.B, thumbAlpha);
 end;
 
 function TFtTheme.GetMenuBackground(): TFtRgbColor;

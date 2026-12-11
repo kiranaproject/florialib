@@ -240,12 +240,14 @@ type
   TFtEventFilterEvent = function(Event: Pxcb_generic_event_t): Boolean of object;
   TFtTickProc         = procedure();
   TFtTickEvent        = procedure(Sender: TObject) of object;
+  TFtRuntimeTickEvent = function(ANowMs: QWord; out ANextDelayMs: Integer): Boolean of object;
 
 var
   GEventFilter: TFtEventFilterFunc = nil;
   GEventFilterMethod: TFtEventFilterEvent = nil;
   GTickProc: TFtTickProc = nil;
   GTickMethod: TFtTickEvent = nil;
+  GRuntimeTicks: array of TFtRuntimeTickEvent;
 
   // Optional low-rate timer, independent of the frame rate.
   //
@@ -264,6 +266,8 @@ procedure FtRegisterEventFilter(AFilter: TFtEventFilterFunc); overload;
 procedure FtRegisterEventFilter(AFilter: TFtEventFilterEvent); overload;
 procedure FtSetTickCallback(ACallback: TFtTickProc); overload;
 procedure FtSetTickCallback(ACallback: TFtTickEvent); overload;
+procedure FtRegisterRuntimeTick(ACallback: TFtRuntimeTickEvent);
+procedure FtUnregisterRuntimeTick(ACallback: TFtRuntimeTickEvent);
 procedure FtSetTimer(AIntervalMs: Integer; ACallback: TFtTickProc); overload;
 procedure FtSetTimer(AIntervalMs: Integer; ACallback: TFtTickEvent); overload;
 
@@ -668,6 +672,36 @@ begin
   GTickMethod := ACallback;
 end;
 
+procedure FtRegisterRuntimeTick(ACallback: TFtRuntimeTickEvent);
+var
+  i, n: Integer;
+begin
+  if not Assigned(ACallback) then Exit;
+  for i := 0 to High(GRuntimeTicks) do
+    if (TMethod(GRuntimeTicks[i]).Code = TMethod(ACallback).Code) and
+       (TMethod(GRuntimeTicks[i]).Data = TMethod(ACallback).Data) then
+      Exit;
+  n := Length(GRuntimeTicks);
+  SetLength(GRuntimeTicks, n + 1);
+  GRuntimeTicks[n] := ACallback;
+end;
+
+procedure FtUnregisterRuntimeTick(ACallback: TFtRuntimeTickEvent);
+var
+  i, j: Integer;
+begin
+  for i := High(GRuntimeTicks) downto 0 do
+  begin
+    if (TMethod(GRuntimeTicks[i]).Code = TMethod(ACallback).Code) and
+       (TMethod(GRuntimeTicks[i]).Data = TMethod(ACallback).Data) then
+    begin
+      for j := i to High(GRuntimeTicks) - 1 do
+        GRuntimeTicks[j] := GRuntimeTicks[j + 1];
+      SetLength(GRuntimeTicks, Length(GRuntimeTicks) - 1);
+    end;
+  end;
+end;
+
 procedure FtSetTimer(AIntervalMs: Integer; ACallback: TFtTickProc);
 begin
   GTimerProc := ACallback;
@@ -991,7 +1025,8 @@ begin
   begin
     nowMs := GetTickCount64();
     animator := FtGetAnimator();
-    if Assigned(animator) and animator.HasActiveAnimations() then
+    if Assigned(animator) and
+       (animator.HasActiveAnimations() or (animator.GetNextWakeDelayMs(nowMs) = 0)) then
       animator.Tick(nowMs);
 
     for i := GWindows.Count - 1 downto 0 do
@@ -1066,6 +1101,9 @@ var
   waitMs: Int64;
   animator: TFtAnimator;
   pfd: TFT_pollfd;
+  rtIdx, rtDelay, rtMinDelay, animDelay: Integer;
+  rtWantsFrame: Boolean;
+  rtSnapshot: array of TFtRuntimeTickEvent;
 begin
   animator := FtGetAnimator();
   while GRunning and HasMainWindows() do
@@ -1125,6 +1163,28 @@ begin
         Break;
     end;
 
+    rtWantsFrame := False;
+    rtMinDelay := -1;
+    if Length(GRuntimeTicks) > 0 then
+    begin
+      SetLength(rtSnapshot, Length(GRuntimeTicks));
+      for rtIdx := 0 to High(GRuntimeTicks) do
+        rtSnapshot[rtIdx] := GRuntimeTicks[rtIdx];
+      for rtIdx := 0 to High(rtSnapshot) do
+      begin
+        if Assigned(rtSnapshot[rtIdx]) then
+        begin
+          rtDelay := -1;
+          if rtSnapshot[rtIdx](nowMs, rtDelay) then
+            rtWantsFrame := True;
+          if (rtDelay >= 0) and ((rtMinDelay < 0) or (rtDelay < rtMinDelay)) then
+            rtMinDelay := rtDelay;
+        end;
+      end;
+      if not GRunning then
+        Break;
+    end;
+
     // Decide how long the loop may sleep: the smaller of the frame budget and the
     // time until the timer, or -1 (block until input) when neither is scheduled.
     //
@@ -1134,12 +1194,20 @@ begin
     // frame rate of uncapped apps once (52-60 fps -> 31).
     if IsAnyWindowResizing(nowMs) then
       waitMs := 1                        // stay responsive while resizing
-    else if Assigned(GTickProc) or Assigned(GTickMethod) or animator.HasActiveAnimations() then
+    else if Assigned(GTickProc) or Assigned(GTickMethod) or animator.HasActiveAnimations() or rtWantsFrame then
       waitMs := WaitBudgetMs(nowMs, frameStartMs, FT_IDLE_TICK_MS,
                              GTimerIntervalMs, GTimerNextDueMs)
     else
       waitMs := WaitBudgetMs(nowMs, frameStartMs, 0,
                              GTimerIntervalMs, GTimerNextDueMs);
+    if (rtMinDelay >= 0) and ((waitMs < 0) or (Int64(rtMinDelay) < waitMs)) then
+      waitMs := rtMinDelay;
+    if Assigned(animator) and (not animator.HasActiveAnimations()) then
+    begin
+      animDelay := animator.GetNextWakeDelayMs(nowMs);
+      if (animDelay >= 0) and ((waitMs < 0) or (Int64(animDelay) < waitMs)) then
+        waitMs := animDelay;
+    end;
 
     if Assigned(GConnection) then
     begin
@@ -3531,6 +3599,7 @@ procedure TFtX11Window.HandleGenericEvent(Event: Pxcb_generic_event_t);
 var
   evType: Byte;
   Target: TFtWidget;
+  walkW: TFtWidget;
   focusTarget: TFtWidget;
   ctxWidget: TFtWidget;
   keysym: Cardinal;
@@ -3642,11 +3711,18 @@ begin
         end;
         if Assigned(Target) then
         begin
+          walkW := Target;
+          while Assigned(walkW) do
+          begin
+            walkW.NotifyPointerActivity();
+            walkW := walkW.Parent;
+          end;
           Target.MouseMove(mp^.event_x, mp^.event_y);
           UpdateCursor();
         end
         else
         begin
+          Self.NotifyPointerActivity();
           Self.MouseMove(mp^.event_x, mp^.event_y);
           UpdateCursor();
         end;

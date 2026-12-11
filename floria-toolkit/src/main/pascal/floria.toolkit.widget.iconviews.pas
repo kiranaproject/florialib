@@ -505,7 +505,7 @@ var
   vBarW: Double;
 begin
   vBarW := 0.0;
-  if Assigned(FVScrollBar) and FVScrollBar.Visible then
+  if Assigned(FVScrollBar) and FVScrollBar.Visible and (not FVScrollBar.Overlay) then
     vBarW := FVScrollBar.Width + 2.0;
 
   availW := Math.Max(FItemWidth, Width - (FPaddingX * 2.0) - vBarW);
@@ -523,7 +523,7 @@ begin
 
   // If scrollbar visibility toggled and narrowed width across a column boundary, recompute once
   vBarW := 0.0;
-  if Assigned(FVScrollBar) and FVScrollBar.Visible then
+  if Assigned(FVScrollBar) and FVScrollBar.Visible and (not FVScrollBar.Overlay) then
     vBarW := FVScrollBar.Width + 2.0;
   availW := Math.Max(FItemWidth, Width - (FPaddingX * 2.0) - vBarW);
   newCols := Math.Max(1, Trunc((availW + FSpacingX) / (FItemWidth + FSpacingX)));
@@ -551,9 +551,9 @@ var
 begin
   vBarW := 0.0;
   hBarH := 0.0;
-  if Assigned(FVScrollBar) and FVScrollBar.Visible then
+  if Assigned(FVScrollBar) and FVScrollBar.Visible and (not FVScrollBar.Overlay) then
     vBarW := FVScrollBar.Width + 2.0;
-  if Assigned(FHScrollBar) and FHScrollBar.Visible then
+  if Assigned(FHScrollBar) and FHScrollBar.Visible and (not FHScrollBar.Overlay) then
     hBarH := FHScrollBar.Height + 2.0;
 
   bw := 0.0;

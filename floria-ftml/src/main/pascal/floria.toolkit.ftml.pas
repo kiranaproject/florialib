@@ -105,6 +105,9 @@ type
     procedure HandleTableActivate(Sender: TObject; RowIndex: Integer);
     procedure HandleIconSelect(Sender: TObject; ItemIndex: Integer);
     procedure HandleIconActivate(Sender: TObject; ItemIndex: Integer);
+    procedure HandleTabChange(Sender: TObject; NewIndex, OldIndex: Integer);
+    procedure HandleSplitterPositionChange(Sender: TObject; Position: Double);
+    property Item: TFloriaFTMLItem read FItem;
   end;
 
   { TFtFTMLHost — Container widget hosting an FTML component hierarchy }
@@ -122,6 +125,8 @@ type
     FLastError: string;
     FOnWidgetCreated: TFtFTMLWidgetCreatedEvent;
     FAncestorWindow: TFtCustomWindow;
+    FHasTickBase: Boolean;
+    FLastTickMs: QWord;
 
     procedure AddMenuItemBinding(AItem: TFloriaFTMLItem; AMenuItem: TFtMenuItem);
     function  CreateMenuItemFromFTML(APopup: TFtContextMenu; AItem: TFloriaFTMLItem): TFtMenuItem;
@@ -129,6 +134,12 @@ type
 
     procedure ClearBindings();
     procedure RegisterBinding(AItem: TFloriaFTMLItem; AWidget: TFtWidget);
+    function  FindWidgetByItem(AItem: TFloriaFTMLItem): TFtWidget;
+    procedure HandleEngineItemInserted(AParentItem, AChildItem: TFloriaFTMLItem);
+    procedure HandleEngineItemRemoving(AParentItem, AChildItem: TFloriaFTMLItem);
+    procedure HandleEngineRequestRelayout(AItem: TFloriaFTMLItem);
+    procedure HandleEngineTickUpdated(Sender: TObject);
+    function  HandleRuntimeTick(ANowMs: QWord; out ANextDelayMs: Integer): Boolean;
     function  BuildWidgetTree(AItem: TFloriaFTMLItem; AParentWidget: TFtWidget): TFtWidget;
     procedure AttachSignals(AItem: TFloriaFTMLItem; AWidget: TFtWidget);
     function  GetHasErrors(): Boolean;
@@ -140,11 +151,16 @@ type
     function  JSBeginWindowResize(const AArgs: array of TFloriaJSValue; AThis: TFloriaJSValue): TFloriaJSValue;
     function  JSSetExtendedClientArea(const AArgs: array of TFloriaJSValue; AThis: TFloriaJSValue): TFloriaJSValue;
     function  JSIsExtendedClientArea(const AArgs: array of TFloriaJSValue; AThis: TFloriaJSValue): TFloriaJSValue;
+    function  ResolveFTMLResource(const ASpecifier, AReferrer: string;
+      out ASource, AResolvedName: string): Boolean;
+    function  ResolveFTMLDirectory(const ASpecifier, AReferrer: string;
+      AFilePaths: TStrings; out AResolvedDir: string): Boolean;
+    function  FinishLoad(): TFloriaFTMLItem;
   public
     constructor Create(AParent: TFtWidget; AX, AY, AW, AH: Integer); reintroduce;
     destructor Destroy(); override;
 
-    function  LoadString(const ASource: string): TFloriaFTMLItem;
+    function  LoadString(const ASource: string; const ASourceName: string = ''): TFloriaFTMLItem;
     function  LoadFile(const AFileName: string): TFloriaFTMLItem;
     function  Evaluate(const AScript: string): TFloriaJSValue;
     function  FindItem(const AId: string): TFloriaFTMLItem;
@@ -153,6 +169,7 @@ type
     procedure RegisterFunction(const AName: string; AProc: TFloriaJSNativeProc);
 
     procedure SyncProperties();
+    procedure Tick(ADeltaMs: Double);
     procedure EmitItemSignal(AItem: TFloriaFTMLItem; const ASignalName: string);
     procedure NotifyControlsInsetChanged(const AInset: TFtWindowControlsInset);
 
@@ -181,7 +198,7 @@ type
 
     procedure Resize(NewW, NewH: Integer; AApplyToBackend: Boolean = True); override;
     procedure SetBounds(AX, AY, AW, AH: Integer); override;
-    function  LoadString(const ASource: string): TFloriaFTMLItem;
+    function  LoadString(const ASource: string; const ASourceName: string = ''): TFloriaFTMLItem;
     function  LoadFile(const AFileName: string): TFloriaFTMLItem;
     function  Evaluate(const AScript: string): TFloriaJSValue;
     function  FindItem(const AId: string): TFloriaFTMLItem;
@@ -250,8 +267,8 @@ procedure TFtFTMLSignalBridge.HandleButtonToggle(Sender: TObject; AToggled: Bool
 begin
   if (FHost <> nil) and (FItem <> nil) and not FHost.FIsSyncing then
   begin
-    FItem.SetProperty('toggled', JSMakeBoolean(AToggled));
-    FItem.SetProperty('checked', JSMakeBoolean(AToggled));
+    FItem.SetPropertyFromBehavior('toggled', JSMakeBoolean(AToggled));
+    FItem.SetPropertyFromBehavior('checked', JSMakeBoolean(AToggled));
     FHost.EmitItemSignal(FItem, 'toggled');
   end;
 end;
@@ -260,8 +277,8 @@ procedure TFtFTMLSignalBridge.HandleEntryChange(Sender: TObject; const AText: st
 begin
   if (FHost <> nil) and (FItem <> nil) and not FHost.FIsSyncing then
   begin
-    FItem.SetProperty('text', JSMakeString(AText));
-    FHost.SyncProperties();
+    FItem.SetPropertyFromBehavior('text', JSMakeString(AText));
+    FHost.EmitItemSignal(FItem, 'textChanged');
   end;
 end;
 
@@ -269,7 +286,7 @@ procedure TFtFTMLSignalBridge.HandleSwitchChange(Sender: TObject; AChecked: Bool
 begin
   if (FHost <> nil) and (FItem <> nil) and not FHost.FIsSyncing then
   begin
-    FItem.SetProperty('checked', JSMakeBoolean(AChecked));
+    FItem.SetPropertyFromBehavior('checked', JSMakeBoolean(AChecked));
     FHost.EmitItemSignal(FItem, 'change');
   end;
 end;
@@ -278,7 +295,7 @@ procedure TFtFTMLSignalBridge.HandleCheckBoxChange(Sender: TObject; AChecked: Bo
 begin
   if (FHost <> nil) and (FItem <> nil) and not FHost.FIsSyncing then
   begin
-    FItem.SetProperty('checked', JSMakeBoolean(AChecked));
+    FItem.SetPropertyFromBehavior('checked', JSMakeBoolean(AChecked));
     FHost.EmitItemSignal(FItem, 'change');
   end;
 end;
@@ -287,7 +304,7 @@ procedure TFtFTMLSignalBridge.HandleSliderChange(Sender: TObject; AValue: Double
 begin
   if (FHost <> nil) and (FItem <> nil) and not FHost.FIsSyncing then
   begin
-    FItem.SetProperty('value', JSMakeNumber(AValue));
+    FItem.SetPropertyFromBehavior('value', JSMakeNumber(AValue));
     FHost.SyncProperties();
   end;
 end;
@@ -296,7 +313,7 @@ procedure TFtFTMLSignalBridge.HandleTextAreaChange(Sender: TObject; const AText:
 begin
   if (FHost <> nil) and (FItem <> nil) and not FHost.FIsSyncing then
   begin
-    FItem.SetProperty('text', JSMakeString(AText));
+    FItem.SetPropertyFromBehavior('text', JSMakeString(AText));
     FHost.EmitItemSignal(FItem, 'textChanged');
   end;
 end;
@@ -305,7 +322,7 @@ procedure TFtFTMLSignalBridge.HandleRadioChange(Sender: TObject; AChecked: Boole
 begin
   if (FHost <> nil) and (FItem <> nil) and not FHost.FIsSyncing then
   begin
-    FItem.SetProperty('checked', JSMakeBoolean(AChecked));
+    FItem.SetPropertyFromBehavior('checked', JSMakeBoolean(AChecked));
     FHost.EmitItemSignal(FItem, 'change');
   end;
 end;
@@ -468,6 +485,25 @@ begin
   end;
 end;
 
+procedure TFtFTMLSignalBridge.HandleTabChange(Sender: TObject; NewIndex, OldIndex: Integer);
+begin
+  if (FHost <> nil) and (FItem <> nil) and not FHost.FIsSyncing then
+  begin
+    FItem.SetPropertyFromBehavior('activeTab', JSMakeNumber(NewIndex));
+    FItem.SetPropertyFromBehavior('currentIndex', JSMakeNumber(NewIndex));
+    FHost.EmitItemSignal(FItem, 'tabChange');
+  end;
+end;
+
+procedure TFtFTMLSignalBridge.HandleSplitterPositionChange(Sender: TObject; Position: Double);
+begin
+  if (FHost <> nil) and (FItem <> nil) and not FHost.FIsSyncing then
+  begin
+    FItem.SetPropertyFromBehavior('splitterPos', JSMakeNumber(Position));
+    FHost.EmitItemSignal(FItem, 'positionChange');
+  end;
+end;
+
 { TFtFTMLHost }
 
 constructor TFtFTMLHost.Create(AParent: TFtWidget; AX, AY, AW, AH: Integer);
@@ -494,12 +530,29 @@ begin
     FEngine.JSContext.RegisterMethod('setExtendedClientArea', @JSSetExtendedClientArea);
     FEngine.JSContext.RegisterMethod('isExtendedClientArea', @JSIsExtendedClientArea);
   end;
+  FEngine.SetModuleLoader(@ResolveFTMLResource);
+  FEngine.SetDirectoryLister(@ResolveFTMLDirectory);
+  FEngine.OnItemInserted := @HandleEngineItemInserted;
+  FEngine.OnItemRemoving := @HandleEngineItemRemoving;
+  FEngine.OnRequestRelayout := @HandleEngineRequestRelayout;
+  FEngine.OnTickUpdated := @HandleEngineTickUpdated;
+  FHasTickBase := False;
+  FLastTickMs := 0;
+  TFtApp.RegisterRuntimeTick(@HandleRuntimeTick);
   HookAncestorWindow();
 end;
 
 destructor TFtFTMLHost.Destroy();
 begin
+  TFtApp.UnregisterRuntimeTick(@HandleRuntimeTick);
   UnhookAncestorWindow();
+  if FEngine <> nil then
+  begin
+    FEngine.OnItemInserted := nil;
+    FEngine.OnItemRemoving := nil;
+    FEngine.OnRequestRelayout := nil;
+    FEngine.OnTickUpdated := nil;
+  end;
   ClearBindings();
   FreeAndNil(FBridges);
   FreeAndNil(FEngine);
@@ -568,6 +621,7 @@ end;
 procedure TFtFTMLHost.ClearBindings();
 var
   i: Integer;
+  w: TFtWidget;
 begin
   if FBridges <> nil then
   begin
@@ -590,8 +644,12 @@ begin
   begin
     if Assigned(Children) then
     begin
-      while Children.Count > 0 do
-        TFtWidget(Children[Children.Count - 1]).Free();
+      for i := Children.Count - 1 downto 0 do
+      begin
+        w := TFtWidget(Children[i]);
+        if (w <> FVScrollBar) and (w <> FHScrollBar) then
+          w.Free();
+      end;
     end;
   end;
   FRootWidget := nil;
@@ -720,6 +778,14 @@ begin
   begin
     TFtIconView(AWidget).OnSelect := @bridge.HandleIconSelect;
     TFtIconView(AWidget).OnActivate := @bridge.HandleIconActivate;
+  end
+  else if AWidget is TFtNotebook then
+  begin
+    TFtNotebook(AWidget).OnTabChange := @bridge.HandleTabChange;
+  end
+  else if AWidget is TFtSplitter then
+  begin
+    TFtSplitter(AWidget).OnPositionChange := @bridge.HandleSplitterPositionChange;
   end;
 end;
 
@@ -786,6 +852,7 @@ begin
       begin
         iconName := childItem.GetPropertyAsString('icon', '');
         node.Icon := FtApp().GetIconBitmap(iconName, 16, 16, False);
+        node.IconDark := FtApp().GetIconBitmap(iconName, 16, 16, True);
         if childItem.HasProperty('iconSelected') then
           node.IconSelected := FtApp().GetIconBitmap(childItem.GetPropertyAsString('iconSelected', ''), 16, 16, False)
         else if FtApp().HasIcon(iconName + '-white') then
@@ -890,6 +957,19 @@ begin
 
   W := nil;
   childrenHandled := False;
+
+  if (AItem.TypeName = 'Component') or (AItem.TypeName = 'Repeater') or
+     (AItem.TypeName = 'ListModel') or (AItem.TypeName = 'ListElement') or
+     (AItem.TypeName = 'Timer') or (AItem.TypeName = 'NumberAnimation') or
+     (AItem.TypeName = 'ColorAnimation') or (AItem.TypeName = 'PauseAnimation') or
+     (AItem.TypeName = 'SequentialAnimation') or (AItem.TypeName = 'ParallelAnimation') or
+     (AItem.TypeName = 'Behavior') or (AItem.TypeName = 'PropertyChanges') or
+     (AItem.TypeName = 'State') or (AItem.TypeName = 'Transition') or
+     (AItem.TypeName = 'Connections') or (AItem.TypeName = 'Binding') then
+  begin
+    childrenHandled := True;
+    Exit(nil);
+  end;
 
   if (AItem = FRootItem) and ((AItem.TypeName = 'Rectangle') or (AItem.TypeName = 'Container') or (AItem.TypeName = 'Window')) then
   begin
@@ -1246,6 +1326,18 @@ begin
     sp := AItem.GetPropertyAsNumber('gap', 0.0);
     if sp > 0.0 then
       TFtVBox(W).Gap := sp;
+    if AItem.HasProperty('alignItems') then
+    begin
+      alignStr := LowerCase(AItem.GetPropertyAsString('alignItems', 'stretch'));
+      if (alignStr = 'flex-start') or (alignStr = 'start') then
+        TFtVBox(W).AlignItems := ftaiStart
+      else if (alignStr = 'flex-end') or (alignStr = 'end') then
+        TFtVBox(W).AlignItems := ftaiEnd
+      else if alignStr = 'center' then
+        TFtVBox(W).AlignItems := ftaiCenter
+      else if alignStr = 'stretch' then
+        TFtVBox(W).AlignItems := ftaiStretch;
+    end;
   end
   else if (AItem.TypeName = 'HBox') or (AItem.TypeName = 'Row') then
   begin
@@ -1267,6 +1359,40 @@ begin
       TFtHBox(W).AlignItems := ftaiEnd
     else if alignStr = 'stretch' then
       TFtHBox(W).AlignItems := ftaiStretch;
+  end
+  else if AItem.TypeName = 'Loader' then
+  begin
+    if (iw <= 0) and (AParentWidget <> nil) and (AParentWidget.Width > ix) then
+      iw := AParentWidget.Width - ix;
+    if (ih <= 0) and (AParentWidget <> nil) and (AParentWidget.Height > iy) then
+      ih := AParentWidget.Height - iy;
+    W := TFtContainer.Create(AParentWidget, ix, iy, iw, ih);
+    TFtContainer(W).DrawFrame := False;
+    TFtContainer(W).ScrollBarMode := ftsbmNone;
+    TFtContainer(W).SetPadding(0.0, 0.0);
+  end
+  else if AItem.TypeName = 'ListView' then
+  begin
+    if (iw <= 0) and (AParentWidget <> nil) and (AParentWidget.Width > ix) then
+      iw := AParentWidget.Width - ix;
+    if (ih <= 0) and (AParentWidget <> nil) and (AParentWidget.Height > iy) then
+      ih := AParentWidget.Height - iy;
+    dirStr := LowerCase(AItem.GetPropertyAsString('orientation', 'vertical'));
+    sp := AItem.GetPropertyAsNumber('spacing', AItem.GetPropertyAsNumber('gap', 0.0));
+    if dirStr = 'horizontal' then
+    begin
+      W := TFtHBox.Create(AParentWidget, ix, iy, iw, ih);
+      if sp > 0.0 then TFtHBox(W).Gap := sp;
+      TFtHBox(W).ScrollBarMode := ftsbmHorizontalOnly;
+    end
+    else
+    begin
+      W := TFtVBox.Create(AParentWidget, ix, iy, iw, ih);
+      if sp > 0.0 then TFtVBox(W).Gap := sp;
+      TFtVBox(W).ScrollBarMode := ftsbmVerticalOnly;
+    end;
+    TFtContainer(W).DrawFrame := False;
+    TFtContainer(W).SetPadding(AItem.GetPropertyAsNumber('padding', 0.0), AItem.GetPropertyAsNumber('padding', 0.0));
   end
   else if AItem.TypeName = 'FlexBox' then
   begin
@@ -1418,6 +1544,7 @@ begin
       TFtSplitter(W).Orientation := ftoHorizontal
     else
       TFtSplitter(W).Orientation := ftoVertical;
+    AttachSignals(AItem, W);
   end
   else if AItem.TypeName = 'Spacer' then
   begin
@@ -1464,6 +1591,11 @@ begin
       else
         BuildWidgetTree(tabItem, W);
     end;
+    if AItem.HasProperty('activeTab') then
+      TFtNotebook(W).ActiveIndex := Round(AItem.GetPropertyAsNumber('activeTab', 0.0))
+    else if AItem.HasProperty('currentIndex') then
+      TFtNotebook(W).ActiveIndex := Round(AItem.GetPropertyAsNumber('currentIndex', 0.0));
+    AttachSignals(AItem, W);
   end
   else if AItem.TypeName = 'MainMenu' then
   begin
@@ -2099,13 +2231,248 @@ begin
     Result := nil;
 end;
 
-function TFtFTMLHost.LoadString(const ASource: string): TFloriaFTMLItem;
+function JoinRelResourcePath(const AReferrer, ASpecifier: string): string;
+var
+  refNorm, baseDir, specNorm: string;
+  slashPos: Integer;
+begin
+  specNorm := StringReplace(Trim(ASpecifier), '\', '/', [rfReplaceAll]);
+  if (Length(specNorm) > 0) and (specNorm[1] = '/') then
+    Exit(specNorm);
+  refNorm := NormalizeFTMLResourcePath(AReferrer);
+  slashPos := LastDelimiter('/', refNorm);
+  if slashPos > 0 then
+    baseDir := Copy(refNorm, 1, slashPos)
+  else
+    baseDir := '';
+  Result := NormalizeFTMLResourcePath(baseDir + specNorm);
+end;
+
+function FindBinaryFTMLByPath(const APath: string; out ASource, AResolvedPath: string): Boolean;
+var
+  manifestText, normTarget, lineStr, fPath, rName, fNorm: string;
+  lines: TStringList;
+  i, eqPos: Integer;
+begin
+  Result := False;
+  ASource := '';
+  AResolvedPath := '';
+  if (APath = '') or (not Floria.Toolkit.FTML.ReadComponentRes('__FTML_MANIFEST', manifestText)) then
+    Exit;
+
+  normTarget := NormalizeFTMLResourcePath(APath);
+  lines := TStringList.Create();
+  try
+    lines.Text := manifestText;
+    for i := 0 to lines.Count - 1 do
+    begin
+      lineStr := Trim(lines[i]);
+      eqPos := Pos('=', lineStr);
+      if eqPos <= 0 then Continue;
+      fPath := Copy(lineStr, 1, eqPos - 1);
+      rName := Copy(lineStr, eqPos + 1, Length(lineStr));
+      fNorm := NormalizeFTMLResourcePath(fPath);
+      if (fNorm = normTarget) or (UpperCase(rName) = UpperCase(APath)) then
+      begin
+        if Floria.Toolkit.FTML.ReadComponentRes(rName, ASource) then
+        begin
+          AResolvedPath := fNorm;
+          Exit(True);
+        end;
+      end;
+    end;
+  finally
+    lines.Free();
+  end;
+end;
+
+function ListBinaryFTMLDir(const ADirPath: string; APaths: TStrings): Boolean;
+var
+  manifestText, normDir, prefix, lineStr, fPath, fNorm, rest: string;
+  lines: TStringList;
+  i, eqPos: Integer;
+begin
+  Result := False;
+  if APaths = nil then Exit;
+  if not Floria.Toolkit.FTML.ReadComponentRes('__FTML_MANIFEST', manifestText) then Exit;
+
+  normDir := NormalizeFTMLResourcePath(ADirPath);
+  while (Length(normDir) > 0) and (normDir[Length(normDir)] = '/') do
+    Delete(normDir, Length(normDir), 1);
+  if normDir <> '' then prefix := normDir + '/' else prefix := '';
+
+  lines := TStringList.Create();
+  try
+    lines.Text := manifestText;
+    for i := 0 to lines.Count - 1 do
+    begin
+      lineStr := Trim(lines[i]);
+      eqPos := Pos('=', lineStr);
+      if eqPos <= 0 then Continue;
+      fPath := Copy(lineStr, 1, eqPos - 1);
+      fNorm := NormalizeFTMLResourcePath(fPath);
+      if (LowerCase(ExtractFileExt(fNorm)) = '.ftml') and
+         ((prefix = '') or (Copy(fNorm, 1, Length(prefix)) = prefix)) then
+      begin
+        if prefix <> '' then
+          rest := Copy(fNorm, Length(prefix) + 1, Length(fNorm))
+        else
+          rest := fNorm;
+        if (rest <> '') and (Pos('/', rest) = 0) then
+        begin
+          APaths.Add(fNorm);
+          Result := True;
+        end;
+      end;
+    end;
+  finally
+    lines.Free();
+  end;
+end;
+
+function TFtFTMLHost.ResolveFTMLResource(const ASpecifier, AReferrer: string;
+  out ASource, AResolvedName: string): Boolean;
+var
+  relPath, designDir, diskCand: string;
+  dirs: array[0..2] of string;
+  i: Integer;
+  sl: TStringList;
+begin
+  Result := False;
+  ASource := '';
+  AResolvedName := '';
+  if ASpecifier = '' then Exit;
+
+  relPath := JoinRelResourcePath(AReferrer, ASpecifier);
+
+  { 1. Disk override relative to active file referrer or FTML_DESIGN_DIR }
+  if (AReferrer <> '') and FileExists(AReferrer) then
+  begin
+    diskCand := ExpandFileName(ExtractFilePath(AReferrer) + ASpecifier);
+    if FileExists(diskCand) then
+    begin
+      sl := TStringList.Create();
+      try
+        sl.LoadFromFile(diskCand);
+        ASource := sl.Text;
+      finally
+        sl.Free();
+      end;
+      AResolvedName := diskCand;
+      Exit(True);
+    end;
+  end;
+
+  designDir := GetEnvironmentVariable('FTML_DESIGN_DIR');
+  dirs[0] := designDir;
+  dirs[1] := ExtractFilePath(ParamStr(0));
+  dirs[2] := IncludeTrailingPathDelimiter(ExtractFilePath(ParamStr(0))) + 'design';
+  for i := Low(dirs) to High(dirs) do
+  begin
+    if dirs[i] = '' then Continue;
+    diskCand := ExpandFileName(IncludeTrailingPathDelimiter(dirs[i]) + relPath);
+    if FileExists(diskCand) then
+    begin
+      sl := TStringList.Create();
+      try
+        sl.LoadFromFile(diskCand);
+        ASource := sl.Text;
+      finally
+        sl.Free();
+      end;
+      AResolvedName := diskCand;
+      Exit(True);
+    end;
+  end;
+
+  { 2. Embedded registry / RT_RCDATA resources }
+  if EmbeddedFTMLSourceByPath(relPath, ASource, AResolvedName) then
+    Exit(True);
+  if FindBinaryFTMLByPath(relPath, ASource, AResolvedName) then
+    Exit(True);
+  if Floria.Toolkit.FTML.ReadComponentRes(relPath, ASource) then
+  begin
+    AResolvedName := relPath;
+    Exit(True);
+  end;
+end;
+
+function TFtFTMLHost.ResolveFTMLDirectory(const ASpecifier, AReferrer: string;
+  AFilePaths: TStrings; out AResolvedDir: string): Boolean;
+var
+  relDir, designDir, diskDir: string;
+  sr: TSearchRec;
+  dirs: array[0..2] of string;
+  i: Integer;
+begin
+  Result := False;
+  AResolvedDir := '';
+  if (ASpecifier = '') or (AFilePaths = nil) then Exit;
+  AFilePaths.Clear();
+
+  relDir := JoinRelResourcePath(AReferrer, ASpecifier);
+
+  if (AReferrer <> '') and FileExists(AReferrer) then
+  begin
+    diskDir := ExpandFileName(ExtractFilePath(AReferrer) + ASpecifier);
+    if DirectoryExists(diskDir) then
+    begin
+      AResolvedDir := IncludeTrailingPathDelimiter(diskDir);
+      if FindFirst(AResolvedDir + '*.ftml', faAnyFile and (not faDirectory), sr) = 0 then
+      begin
+        try
+          repeat
+            AFilePaths.Add(AResolvedDir + sr.Name);
+          until FindNext(sr) <> 0;
+        finally
+          FindClose(sr);
+        end;
+      end;
+      Exit(True);
+    end;
+  end;
+
+  designDir := GetEnvironmentVariable('FTML_DESIGN_DIR');
+  dirs[0] := designDir;
+  dirs[1] := ExtractFilePath(ParamStr(0));
+  dirs[2] := IncludeTrailingPathDelimiter(ExtractFilePath(ParamStr(0))) + 'design';
+  for i := Low(dirs) to High(dirs) do
+  begin
+    if dirs[i] = '' then Continue;
+    diskDir := ExpandFileName(IncludeTrailingPathDelimiter(dirs[i]) + relDir);
+    if DirectoryExists(diskDir) then
+    begin
+      AResolvedDir := IncludeTrailingPathDelimiter(diskDir);
+      if FindFirst(AResolvedDir + '*.ftml', faAnyFile and (not faDirectory), sr) = 0 then
+      begin
+        try
+          repeat
+            AFilePaths.Add(AResolvedDir + sr.Name);
+          until FindNext(sr) <> 0;
+        finally
+          FindClose(sr);
+        end;
+      end;
+      Exit(True);
+    end;
+  end;
+
+  if ListEmbeddedFTMLDir(relDir, AFilePaths) then
+  begin
+    AResolvedDir := relDir;
+    Exit(True);
+  end;
+  if ListBinaryFTMLDir(relDir, AFilePaths) then
+  begin
+    AResolvedDir := relDir;
+    Exit(True);
+  end;
+end;
+
+function TFtFTMLHost.FinishLoad(): TFloriaFTMLItem;
 var
   win: TFtCustomWindow;
 begin
-  ClearBindings();
-
-  FRootItem := FEngine.LoadString(ASource);
   if FRootItem = nil then
   begin
     FLastError := FEngine.LastError;
@@ -2158,63 +2525,18 @@ begin
   Result := FRootItem;
 end;
 
-function TFtFTMLHost.LoadFile(const AFileName: string): TFloriaFTMLItem;
-var
-  win: TFtCustomWindow;
+function TFtFTMLHost.LoadString(const ASource: string; const ASourceName: string): TFloriaFTMLItem;
 begin
   ClearBindings();
+  FRootItem := FEngine.LoadString(ASource, ASourceName);
+  Result := FinishLoad();
+end;
 
+function TFtFTMLHost.LoadFile(const AFileName: string): TFloriaFTMLItem;
+begin
+  ClearBindings();
   FRootItem := FEngine.LoadFile(AFileName);
-  if FRootItem = nil then
-  begin
-    FLastError := FEngine.LastError;
-    Exit(nil);
-  end;
-
-  HookAncestorWindow();
-  win := FindAncestorWindow(Self);
-  if win <> nil then
-  begin
-    if FRootItem.HasProperty('extendedClientArea') then
-    begin
-      if FRootItem.GetPropertyAsBoolean('extendedClientArea', False) then
-        win.ExtendedClientArea := True;
-    end
-    else
-      FRootItem.SetProperty('extendedClientArea', JSMakeBoolean(win.ExtendedClientArea));
-
-    if not FRootItem.HasProperty('controlsInsetLeft') then
-      FRootItem.SetProperty('controlsInsetLeft', JSMakeNumber(win.WindowControlsInset.Left));
-    if not FRootItem.HasProperty('controlsInsetRight') then
-      FRootItem.SetProperty('controlsInsetRight', JSMakeNumber(win.WindowControlsInset.Right));
-    if not FRootItem.HasProperty('controlsInsetTop') then
-      FRootItem.SetProperty('controlsInsetTop', JSMakeNumber(win.WindowControlsInset.Top));
-    if not FRootItem.HasProperty('controlsInsetBottom') then
-      FRootItem.SetProperty('controlsInsetBottom', JSMakeNumber(win.WindowControlsInset.Bottom));
-  end
-  else
-  begin
-    if not FRootItem.HasProperty('extendedClientArea') then
-      FRootItem.SetProperty('extendedClientArea', JSMakeBoolean(False));
-    if not FRootItem.HasProperty('controlsInsetLeft') then
-      FRootItem.SetProperty('controlsInsetLeft', JSMakeNumber(0));
-    if not FRootItem.HasProperty('controlsInsetRight') then
-      FRootItem.SetProperty('controlsInsetRight', JSMakeNumber(0));
-    if not FRootItem.HasProperty('controlsInsetTop') then
-      FRootItem.SetProperty('controlsInsetTop', JSMakeNumber(0));
-    if not FRootItem.HasProperty('controlsInsetBottom') then
-      FRootItem.SetProperty('controlsInsetBottom', JSMakeNumber(0));
-  end;
-
-  if (Width > 0) and (Height > 0) then
-  begin
-    FRootItem.Width := Width;
-    FRootItem.Height := Height;
-  end;
-
-  FRootWidget := BuildWidgetTree(FRootItem, Self);
-  SyncProperties();
-  Result := FRootItem;
+  Result := FinishLoad();
 end;
 
 function TFtFTMLHost.Evaluate(const AScript: string): TFloriaJSValue;
@@ -2226,6 +2548,207 @@ end;
 function TFtFTMLHost.FindItem(const AId: string): TFloriaFTMLItem;
 begin
   Result := FEngine.FindItemById(AId);
+end;
+
+function TFtFTMLHost.FindWidgetByItem(AItem: TFloriaFTMLItem): TFtWidget;
+var
+  i: Integer;
+begin
+  if AItem = nil then Exit(nil);
+  if AItem = FRootItem then
+  begin
+    if FRootWidget <> nil then Exit(FRootWidget) else Exit(Self);
+  end;
+  for i := 0 to FBindingCount - 1 do
+  begin
+    if FBindings[i].Item = AItem then
+      Exit(FBindings[i].Widget);
+  end;
+  Result := nil;
+end;
+
+procedure CollectFTMLSubtreeItems(ANode: TFloriaFTMLItem; AList: TFPList);
+var
+  i: Integer;
+begin
+  if (ANode = nil) or (AList = nil) then Exit;
+  AList.Add(ANode);
+  for i := 0 to ANode.ChildCount() - 1 do
+    CollectFTMLSubtreeItems(ANode.GetChild(i), AList);
+end;
+
+procedure TFtFTMLHost.HandleEngineItemInserted(AParentItem, AChildItem: TFloriaFTMLItem);
+var
+  parentW, newW, nextW: TFtWidget;
+  idx, k, pos, curPos: Integer;
+begin
+  if (FRootWidget = nil) or (AChildItem = nil) then Exit;
+  parentW := FindWidgetByItem(AParentItem);
+  if parentW = nil then Exit;
+
+  newW := BuildWidgetTree(AChildItem, parentW);
+  if (newW <> nil) and (newW.Parent = parentW) and (parentW.Children <> nil) and (AParentItem <> nil) then
+  begin
+    idx := AParentItem.IndexOfChild(AChildItem);
+    if idx >= 0 then
+    begin
+      for k := idx + 1 to AParentItem.ChildCount() - 1 do
+      begin
+        nextW := FindWidgetByItem(AParentItem.GetChild(k));
+        if (nextW <> nil) and (nextW.Parent = parentW) then
+        begin
+          pos := parentW.Children.IndexOf(nextW);
+          curPos := parentW.Children.IndexOf(newW);
+          if (pos >= 0) and (curPos > pos) then
+            parentW.Children.Move(curPos, pos);
+          Break;
+        end;
+      end;
+    end;
+  end;
+
+  parentW.UpdateLayout();
+  SyncProperties();
+  parentW.Invalidate();
+end;
+
+procedure TFtFTMLHost.HandleEngineItemRemoving(AParentItem, AChildItem: TFloriaFTMLItem);
+var
+  subItems, bridgesToFree: TFPList;
+  targetW, parentW: TFtWidget;
+  i, k: Integer;
+  bridge: TFtFTMLSignalBridge;
+begin
+  if (FRootWidget = nil) or (AChildItem = nil) then Exit;
+
+  targetW := FindWidgetByItem(AChildItem);
+  if targetW <> nil then
+    parentW := targetW.Parent
+  else
+    parentW := FindWidgetByItem(AParentItem);
+
+  subItems := TFPList.Create();
+  bridgesToFree := TFPList.Create();
+  try
+    CollectFTMLSubtreeItems(AChildItem, subItems);
+
+    for i := FBindingCount - 1 downto 0 do
+    begin
+      if subItems.IndexOf(FBindings[i].Item) >= 0 then
+      begin
+        for k := i to FBindingCount - 2 do
+          FBindings[k] := FBindings[k + 1];
+        Dec(FBindingCount);
+      end;
+    end;
+
+    for i := FMenuItemCount - 1 downto 0 do
+    begin
+      if subItems.IndexOf(FMenuItems[i].Item) >= 0 then
+      begin
+        for k := i to FMenuItemCount - 2 do
+          FMenuItems[k] := FMenuItems[k + 1];
+        Dec(FMenuItemCount);
+      end;
+    end;
+
+    if FBridges <> nil then
+    begin
+      for i := FBridges.Count - 1 downto 0 do
+      begin
+        bridge := TFtFTMLSignalBridge(FBridges[i]);
+        if subItems.IndexOf(bridge.Item) >= 0 then
+        begin
+          FBridges.Delete(i);
+          bridgesToFree.Add(bridge);
+        end;
+      end;
+    end;
+
+    if (targetW <> nil) and (targetW <> Self) then
+      targetW.Free();
+
+    for i := 0 to bridgesToFree.Count - 1 do
+      TObject(bridgesToFree[i]).Free();
+  finally
+    bridgesToFree.Free();
+    subItems.Free();
+  end;
+
+  if parentW <> nil then
+  begin
+    parentW.UpdateLayout();
+    parentW.Invalidate();
+  end;
+end;
+
+procedure TFtFTMLHost.HandleEngineRequestRelayout(AItem: TFloriaFTMLItem);
+var
+  cur: TFloriaFTMLItem;
+  w: TFtWidget;
+begin
+  if FRootWidget = nil then Exit;
+  cur := AItem;
+  w := nil;
+  while cur <> nil do
+  begin
+    w := FindWidgetByItem(cur);
+    if w <> nil then Break;
+    cur := cur.Parent;
+  end;
+  if w <> nil then
+  begin
+    w.UpdateLayout();
+    w.Invalidate();
+  end;
+  SyncProperties();
+end;
+
+procedure TFtFTMLHost.HandleEngineTickUpdated(Sender: TObject);
+begin
+  if FRootWidget <> nil then
+  begin
+    SyncProperties();
+    Self.Invalidate();
+  end;
+end;
+
+function TFtFTMLHost.HandleRuntimeTick(ANowMs: QWord; out ANextDelayMs: Integer): Boolean;
+var
+  deltaMs: Double;
+begin
+  ANextDelayMs := -1;
+  Result := False;
+  if (FEngine = nil) or (not FEngine.HasActiveWork()) then
+  begin
+    FHasTickBase := False;
+    Exit(False);
+  end;
+
+  if not FHasTickBase then
+  begin
+    FLastTickMs := ANowMs;
+    FHasTickBase := True;
+    deltaMs := 0.0;
+  end
+  else
+  begin
+    if ANowMs >= FLastTickMs then
+      deltaMs := Double(ANowMs - FLastTickMs)
+    else
+      deltaMs := 0.0;
+    FLastTickMs := ANowMs;
+  end;
+
+  FEngine.Tick(deltaMs);
+  ANextDelayMs := FEngine.NextTickDelayMS();
+  Result := FEngine.HasActiveAnimations();
+end;
+
+procedure TFtFTMLHost.Tick(ADeltaMs: Double);
+begin
+  if FEngine <> nil then
+    FEngine.Tick(ADeltaMs);
 end;
 
 function TFtFTMLHost.FindWidget(const AId: string): TFtWidget;
@@ -2348,7 +2871,7 @@ begin
         end;
       end;
 
-      // Corner radius sync
+      // Corner radius & container background color sync
       if (W is TFtContainer) and not (W is TFtUrlBar) then
       begin
         curRad := item.GetPropertyAsNumber('cornerRadius', 0.0);
@@ -2357,7 +2880,28 @@ begin
           TFtContainer(W).CornerRadius := curRad;
           FBindings[i].LastRadius := curRad;
         end;
+        if (item.TypeName = 'Rectangle') or (item.TypeName = 'Panel') or (item.TypeName = 'Container') then
+        begin
+          curColor := item.GetPropertyAsString('color', '');
+          if curColor <> FBindings[i].LastColor then
+          begin
+            if curColor <> '' then
+            begin
+              if item.GetPropertyAsString('borderColor', '') <> '' then
+                W.Style := 'background-color: ' + curColor + '; border: 1px solid ' + item.GetPropertyAsString('borderColor', '') + ';'
+              else
+                W.Style := 'background-color: ' + curColor + ';';
+            end
+            else if item.GetPropertyAsString('style', '') = '' then
+              W.Style := '';
+            FBindings[i].LastColor := curColor;
+          end;
+        end;
       end;
+
+      // Opacity sync
+      if Abs(W.Opacity - item.Opacity) > 0.001 then
+        W.Opacity := item.Opacity;
 
       // Boolean checked sync (Switch, CheckBox)
       if (W is TFtSwitch) or (W is TFtCheckBox) then
@@ -2448,6 +2992,30 @@ begin
         curVal := item.GetPropertyAsNumber('selectedRow', -1.0);
         if (curVal >= 0.0) and (Round(curVal) <> TFtTable(W).SelectedRow) then
           TFtTable(W).SelectedRow := Round(curVal);
+      end
+      else if W is TFtNotebook then
+      begin
+        if item.HasProperty('activeTab') then
+          curVal := item.GetPropertyAsNumber('activeTab', -1.0)
+        else
+          curVal := item.GetPropertyAsNumber('currentIndex', -1.0);
+        if (curVal >= 0.0) and (Round(curVal) <> TFtNotebook(W).ActiveIndex) then
+          TFtNotebook(W).ActiveIndex := Round(curVal);
+      end
+      else if W is TFtSegmentedControl then
+      begin
+        curVal := item.GetPropertyAsNumber('selectedIndex', -1.0);
+        if (curVal >= 0.0) and (Round(curVal) <> TFtSegmentedControl(W).SelectedIndex) then
+          TFtSegmentedControl(W).SelectedIndex := Round(curVal);
+      end
+      else if W is TFtSplitter then
+      begin
+        curVal := item.GetPropertyAsNumber('splitterPos', TFtSplitter(W).SplitterPos);
+        if curVal <> FBindings[i].LastValue then
+        begin
+          TFtSplitter(W).SplitterPos := curVal;
+          FBindings[i].LastValue := curVal;
+        end;
       end
       else if W is TFtFloatingBar then
       begin
@@ -2821,9 +3389,9 @@ begin
   DoResize(AW, AH);
 end;
 
-function TFtFTMLWindow.LoadString(const ASource: string): TFloriaFTMLItem;
+function TFtFTMLWindow.LoadString(const ASource: string; const ASourceName: string): TFloriaFTMLItem;
 begin
-  Result := FHost.LoadString(ASource);
+  Result := FHost.LoadString(ASource, ASourceName);
   if Result <> nil then
     SyncHostBounds(Width, Height);
 end;
@@ -2937,12 +3505,21 @@ begin
   { 2. Native embedded FPC resource via ReadComponentRes }
   if Floria.Toolkit.FTML.ReadComponentRes(FDesignName, ASource) then
   begin
-    AFileName := FDesignName;
+    if not FindBinaryFTMLByPath(FDesignName, AFileName, AFileName) then
+      AFileName := FDesignName
+    else
+    begin
+      { FindBinaryFTMLByPath overwrote ASource cleanly or we keep the form's ASource }
+      Floria.Toolkit.FTML.ReadComponentRes(FDesignName, ASource);
+    end;
     Exit(True);
   end;
   if Floria.Toolkit.FTML.ReadComponentRes(ClassName, ASource) then
   begin
-    AFileName := ClassName;
+    if not FindBinaryFTMLByPath(ClassName, AFileName, AFileName) then
+      AFileName := ClassName
+    else
+      Floria.Toolkit.FTML.ReadComponentRes(ClassName, ASource);
     Exit(True);
   end;
 
@@ -3035,7 +3612,7 @@ begin
     if LoadFile(fn) = nil then
       WriteLn(StdErr, '[FTML] ', Host.LastError);
   end
-  else if LoadString(src) = nil then
+  else if LoadString(src, fn) = nil then
     WriteLn(StdErr, '[FTML] ', Host.LastError);
 
   if (Width > 0) and (Height > 0) then

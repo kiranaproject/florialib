@@ -573,7 +573,7 @@ begin
         TexRect.Right  := Alloc.U2;
         TexRect.Bottom := Alloc.V2;
         FBatch.EmitTexturedRect(DrawPath.Bounds, TexRect, FAtlas.Pages[Alloc.PageIndex].TextureID,
-          1.0, FBlendMode, FClipChain.CurrentNode);
+          1.0, FBlendMode, FClipChain.CurrentNode, True);
       end;
     end;
   finally
@@ -785,7 +785,8 @@ begin
   TexRect.Bottom := ASrcRect.Bottom / AImage.Height;
   DstRect := TransformRect(ADstRect);
   FBatch.EmitTexturedRect(DstRect, TexRect, AImage.TextureID,
-                          AOpacity * FCurrentAlpha, FBlendMode, FClipChain.CurrentNode);
+                          AOpacity * FCurrentAlpha, FBlendMode, FClipChain.CurrentNode,
+                          AImage.IsPremultiplied);
 end;
 
 procedure TFloriaGPURenderer.OnDrawPicture(APicture: TFloriaPicture; AX, AY: Double);

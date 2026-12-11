@@ -33,6 +33,7 @@ begin
   WriteLn('  -r, --res <file.res>   Emit Free Pascal binary resource file (.res)');
   WriteLn('  -o, --out <file>       Output file (.res or .pas)');
   WriteLn('  -u, --unit <name>      Pascal unit name (when outputting .pas)');
+  WriteLn('  -b, --base-dir <dir>   Root directory for preserving relative import paths');
   WriteLn('  --form Name=path       Explicitly name the form class for the document');
   WriteLn('  -h, --help             Show this help screen');
   Halt(AExitCode);
@@ -75,6 +76,12 @@ begin
         Inc(i);
         if i > ParamCount() then ShowUsage();
         unitArg := ParamStr(i);
+      end
+      else if (arg = '--base-dir') or (arg = '-b') then
+      begin
+        Inc(i);
+        if i > ParamCount() then ShowUsage();
+        embedder.BaseDir := ParamStr(i);
       end
       else if arg = '--form' then
       begin

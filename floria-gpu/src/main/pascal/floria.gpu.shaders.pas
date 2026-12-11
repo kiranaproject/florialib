@@ -209,7 +209,8 @@ const
     '  vec4 tex = texture2D(u_Texture, v_TexCoord);'#10 +
     '  if (v_Extra.y > 0.5) {'#10 +
     '    if (abs(tex.r - tex.g) > 0.03 || abs(tex.r - tex.b) > 0.03) {'#10 +
-    '      gl_FragColor = vec4(tex.rgb, tex.a * v_Color.a * clipA);'#10 +
+    '      if (tex.a <= 0.001) discard;'#10 +
+    '      gl_FragColor = vec4(min(tex.rgb / tex.a, vec3(1.0)), tex.a * v_Color.a * clipA);'#10 +
     '    } else {'#10 +
     '      float textAlpha = tex.a;'#10 +
     '      float lum = dot(v_Color.rgb, vec3(0.299, 0.587, 0.114));'#10 +
@@ -221,7 +222,12 @@ const
     '      gl_FragColor = vec4(v_Color.rgb, finalA);'#10 +
     '    }'#10 +
     '  } else {'#10 +
-    '    vec4 c = tex * v_Color;'#10 +
+    '    vec4 c = tex;'#10 +
+    '    if (v_Extra.z > 0.5) {'#10 +
+    '      if (c.a <= 0.001) discard;'#10 +
+    '      c.rgb = min(c.rgb / c.a, vec3(1.0));'#10 +
+    '    }'#10 +
+    '    c *= v_Color;'#10 +
     '    gl_FragColor = vec4(c.rgb, c.a * clipA);'#10 +
     '  }'#10 +
     '}'#10;

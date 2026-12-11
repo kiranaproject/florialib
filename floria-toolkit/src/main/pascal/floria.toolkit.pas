@@ -331,6 +331,7 @@ type
   TFtEventFilterEvent        = Floria.Toolkit.Backend.X11.TFtEventFilterEvent;
   TFtTickProc                = Floria.Toolkit.Backend.X11.TFtTickProc;
   TFtTickEvent               = Floria.Toolkit.Backend.X11.TFtTickEvent;
+  TFtRuntimeTickEvent        = Floria.Toolkit.Backend.X11.TFtRuntimeTickEvent;
   TFtWindowResizeEvent       = Floria.Toolkit.Window.TFtWindowResizeEvent;
   TFtWindowMouseEvent        = Floria.Toolkit.Window.TFtWindowMouseEvent;
   TFtWindowMouseMoveEvent    = Floria.Toolkit.Window.TFtWindowMouseMoveEvent;

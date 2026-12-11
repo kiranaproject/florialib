@@ -26,11 +26,21 @@ type
     procedure Update(NowMs: QWord);
   end;
 
+  TFtTimedWidgetTickProc = function(AWidget: Pointer; NowMs: QWord; out ANextDelayMs: Integer): Boolean;
+
+  TFtTimedTickEntry = record
+    Widget: Pointer;
+    Proc: TFtTimedWidgetTickProc;
+    NextDueMs: QWord;
+  end;
+
   { Global Animator managing 60 FPS animation ticker }
   TFtAnimator = class
   private
     FTransitions: TFPList;
     FContinuousWidgets: TFPList;
+    FTimedTicks: array of TFtTimedTickEntry;
+    FHasActiveTimedTicks: Boolean;
   public
     constructor Create();
     destructor Destroy(); override;
@@ -39,6 +49,9 @@ type
     procedure StopTransitions(AWidget: Pointer);
     procedure RegisterContinuous(AWidget: Pointer);
     procedure UnregisterContinuous(AWidget: Pointer);
+    procedure RegisterTimedTick(AWidget: Pointer; AProc: TFtTimedWidgetTickProc);
+    procedure UnregisterTimedTick(AWidget: Pointer);
+    function GetNextWakeDelayMs(NowMs: QWord): Integer;
     function HasActiveAnimations(): Boolean;
     function HasActiveTransitions(): Boolean;
     function GetAnimatedStyle(AWidget: Pointer; out OutStyle: TFtWidgetStyle): Boolean;
@@ -362,6 +375,8 @@ begin
   inherited Create();
   FTransitions := TFPList.Create();
   FContinuousWidgets := TFPList.Create();
+  SetLength(FTimedTicks, 0);
+  FHasActiveTimedTicks := False;
 end;
 
 destructor TFtAnimator.Destroy();
@@ -372,6 +387,7 @@ begin
     TFtTransition(FTransitions[i]).Free();
   FTransitions.Free();
   FContinuousWidgets.Free();
+  SetLength(FTimedTicks, 0);
   inherited Destroy();
 end;
 
@@ -418,6 +434,7 @@ begin
     end;
   end;
   UnregisterContinuous(AWidget);
+  UnregisterTimedTick(AWidget);
 end;
 
 procedure TFtAnimator.RegisterContinuous(AWidget: Pointer);
@@ -433,9 +450,65 @@ begin
   FContinuousWidgets.Remove(AWidget);
 end;
 
+procedure TFtAnimator.RegisterTimedTick(AWidget: Pointer; AProc: TFtTimedWidgetTickProc);
+var
+  i, n: Integer;
+begin
+  if (not Assigned(AWidget)) or (not Assigned(AProc)) then Exit;
+  for i := 0 to High(FTimedTicks) do
+  begin
+    if FTimedTicks[i].Widget = AWidget then
+    begin
+      FTimedTicks[i].Proc := AProc;
+      FTimedTicks[i].NextDueMs := 0;
+      FHasActiveTimedTicks := True;
+      Exit;
+    end;
+  end;
+  n := Length(FTimedTicks);
+  SetLength(FTimedTicks, n + 1);
+  FTimedTicks[n].Widget := AWidget;
+  FTimedTicks[n].Proc := AProc;
+  FTimedTicks[n].NextDueMs := 0;
+  FHasActiveTimedTicks := True;
+end;
+
+procedure TFtAnimator.UnregisterTimedTick(AWidget: Pointer);
+var
+  i, j: Integer;
+begin
+  if not Assigned(AWidget) then Exit;
+  for i := High(FTimedTicks) downto 0 do
+  begin
+    if FTimedTicks[i].Widget = AWidget then
+    begin
+      for j := i to High(FTimedTicks) - 1 do
+        FTimedTicks[j] := FTimedTicks[j + 1];
+      SetLength(FTimedTicks, Length(FTimedTicks) - 1);
+    end;
+  end;
+  if Length(FTimedTicks) = 0 then
+    FHasActiveTimedTicks := False;
+end;
+
+function TFtAnimator.GetNextWakeDelayMs(NowMs: QWord): Integer;
+var
+  i, d: Integer;
+begin
+  Result := -1;
+  for i := 0 to High(FTimedTicks) do
+  begin
+    if (FTimedTicks[i].NextDueMs = 0) or (NowMs >= FTimedTicks[i].NextDueMs) then
+      Exit(0);
+    d := Integer(Math.Min(Int64(FTimedTicks[i].NextDueMs - NowMs), 60000));
+    if (Result < 0) or (d < Result) then
+      Result := d;
+  end;
+end;
+
 function TFtAnimator.HasActiveAnimations(): Boolean;
 begin
-  Result := (FTransitions.Count > 0) or (FContinuousWidgets.Count > 0);
+  Result := (FTransitions.Count > 0) or (FContinuousWidgets.Count > 0) or FHasActiveTimedTicks;
 end;
 
 function TFtAnimator.HasActiveTransitions(): Boolean;
@@ -462,7 +535,7 @@ end;
 
 procedure TFtAnimator.Tick(NowMs: QWord);
 var
-  i: Integer;
+  i, d: Integer;
   trans: TFtTransition;
   w: Pointer;
 begin
@@ -488,6 +561,35 @@ begin
       if Assigned(GInvalidateWidgetProc) and Assigned(w) then
         GInvalidateWidgetProc(w);
     end;
+  end;
+
+  FHasActiveTimedTicks := False;
+  i := High(FTimedTicks);
+  while i >= 0 do
+  begin
+    if (i <= High(FTimedTicks)) and Assigned(FTimedTicks[i].Widget) and Assigned(FTimedTicks[i].Proc) then
+    begin
+      if (FTimedTicks[i].NextDueMs = 0) or (NowMs >= FTimedTicks[i].NextDueMs) then
+      begin
+        w := FTimedTicks[i].Widget;
+        d := -1;
+        if FTimedTicks[i].Proc(w, NowMs, d) then
+        begin
+          // Refresh index in case callback added/removed entries
+          if (i <= High(FTimedTicks)) and (FTimedTicks[i].Widget = w) then
+            FTimedTicks[i].NextDueMs := 0;
+          FHasActiveTimedTicks := True;
+        end
+        else if d >= 0 then
+        begin
+          if (i <= High(FTimedTicks)) and (FTimedTicks[i].Widget = w) then
+            FTimedTicks[i].NextDueMs := NowMs + QWord(d);
+        end
+        else
+          UnregisterTimedTick(w);
+      end;
+    end;
+    Dec(i);
   end;
 end;
 

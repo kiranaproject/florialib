@@ -36,6 +36,10 @@ type
     procedure TestFTMLMenuItemDisabledAndReactiveSync();
     procedure TestFTMLUnsizedLabelNestedAndTabGeometry();
     procedure TestFTMLMainMenuResizesWithWindow();
+    procedure TestFTMLEmbeddedMultiFileAndJSImports();
+    procedure TestFTMLAliasDefaultSlotAndCustomSignal();
+    procedure TestFTMLDynamicLoaderRepeaterAndCreateObject();
+    procedure TestFTMLTimersAnimationsStatesAndTwoWaySync();
   end;
 
 { TFTMLIntegrationTest }
@@ -1200,6 +1204,373 @@ begin
     AssertEquals('Anchored MainMenu preserves height', 30, wMenuMargin.Height);
   finally
     winMargin.Free();
+  end;
+end;
+
+procedure TFTMLIntegrationTest.TestFTMLEmbeddedMultiFileAndJSImports();
+const
+  FMT_JS: RawByteString =
+    'export function titleText(name, n) { return name + " (#" + n + ")"; }';
+  CARD_FTML: RawByteString =
+    'import * as Fmt from "../utils/fmt.mjs";' + LineEnding +
+    'Container {' + LineEnding +
+    '  id: cardBox;' + LineEnding +
+    '  property string cardName: "Card";' + LineEnding +
+    '  property int count: 1;' + LineEnding +
+    '  width: 300; height: 80;' + LineEnding +
+    '  Label {' + LineEnding +
+    '    id: cardTitle;' + LineEnding +
+    '    text: Fmt.titleText(cardBox.cardName, cardBox.count);' + LineEnding +
+    '  }' + LineEnding +
+    '}';
+  MAIN_FTML =
+    'import "./components/SettingCard.ftml"' + LineEnding +
+    'import { titleText } from "./utils/fmt.mjs"' + LineEnding +
+    'VBox {' + LineEnding +
+    '  id: rootBox;' + LineEnding +
+    '  alignItems: "flex-start";' + LineEnding +
+    '  width: 500; height: 400;' + LineEnding +
+    '  SettingCard {' + LineEnding +
+    '    id: netCard;' + LineEnding +
+    '    cardName: "Network";' + LineEnding +
+    '    count: 3;' + LineEnding +
+    '  }' + LineEnding +
+    '  Label {' + LineEnding +
+    '    id: directLbl;' + LineEnding +
+    '    text: titleText("Summary", netCard.count);' + LineEnding +
+    '  }' + LineEnding +
+    '}';
+var
+  win: TFtFTMLWindow;
+  cardWidget, lblWidget, innerLbl: TFtWidget;
+  netCardItem: TFloriaFTMLItem;
+  idx: Integer;
+begin
+  ClearFTMLResources();
+  RegisterFTMLResource('fmt_js', 'utils/fmt.mjs', PChar(FMT_JS), Length(FMT_JS));
+  RegisterFTMLResource('SettingCard', 'components/SettingCard.ftml', PChar(CARD_FTML), Length(CARD_FTML));
+  try
+    win := TFtFTMLWindow.Create(500, 400, 'Embedded Imports Test');
+    try
+      AssertNotNull('Multi-file embedded FTML loads: ' + win.Host.LastError,
+        win.LoadString(MAIN_FTML, 'main.ftml'));
+      cardWidget := win.FindWidget('netCard');
+      AssertNotNull('netCard widget built', cardWidget);
+      AssertTrue('netCard builds underlying TFtContainer', cardWidget is TFtContainer);
+      AssertEquals('netCard keeps template width', 300, cardWidget.Width);
+      innerLbl := nil;
+      for idx := 0 to cardWidget.Children.Count - 1 do
+        if TObject(cardWidget.Children[idx]) is TFtLabel then
+        begin
+          innerLbl := TFtWidget(cardWidget.Children[idx]);
+          Break;
+        end;
+      AssertNotNull('netCard child Label built', innerLbl);
+      AssertEquals('netCard inner Label displays JS module text', 'Network (#3)',
+        TFtLabel(innerLbl).Text);
+
+      lblWidget := win.FindWidget('directLbl');
+      AssertNotNull('directLbl found', lblWidget);
+      AssertEquals('directLbl displays imported named JS export', 'Summary (#3)',
+        TFtLabel(lblWidget).Text);
+
+      netCardItem := win.FindItem('netCard');
+      netCardItem.SetProperty('count', JSMakeNumber(7));
+      win.SyncProperties();
+      AssertEquals('Reactive update syncs imported card inner widget', 'Network (#7)',
+        TFtLabel(innerLbl).Text);
+      AssertEquals('Reactive update syncs caller widget', 'Summary (#7)',
+        TFtLabel(lblWidget).Text);
+    finally
+      win.Free();
+    end;
+  finally
+    ClearFTMLResources();
+  end;
+end;
+
+procedure TFTMLIntegrationTest.TestFTMLAliasDefaultSlotAndCustomSignal();
+const
+  PANEL_FTML: RawByteString =
+    'Container {' + LineEnding +
+    '  id: panelRoot;' + LineEnding +
+    '  property alias title: titleLbl.text;' + LineEnding +
+    '  default property alias content: bodyVBox.children;' + LineEnding +
+    '  signal toggled(string tag);' + LineEnding +
+    '  width: 340; height: 220;' + LineEnding +
+    '  Label { id: titleLbl; text: "None"; }' + LineEnding +
+    '  VBox { id: bodyVBox; width: 320; height: 150; }' + LineEnding +
+    '  Button { id: innerBtn; text: "Emit"; onClicked: { panelRoot.toggled(panelRoot.title); } }' + LineEnding +
+    '}';
+  APP_FTML =
+    'import "./PanelBox.ftml"' + LineEnding +
+    'VBox {' + LineEnding +
+    '  id: root;' + LineEnding +
+    '  property string lastTag: "";' + LineEnding +
+    '  PanelBox {' + LineEnding +
+    '    id: netPanel;' + LineEnding +
+    '    title: "Appearance";' + LineEnding +
+    '    onToggled: { root.lastTag = tag; }' + LineEnding +
+    '    Button { id: slotBtn; text: "Inside Default Slot"; }' + LineEnding +
+    '  }' + LineEnding +
+    '  Label { id: statusLbl; text: "Last:" + root.lastTag; }' + LineEnding +
+    '}';
+var
+  win: TFtFTMLWindow;
+  netW, slotW, statusW, hdrLbl, innerVBox: TFtWidget;
+  idx: Integer;
+  innerBtnItem: TFloriaFTMLItem;
+begin
+  ClearFTMLResources();
+  RegisterFTMLResource('PanelBox', 'PanelBox.ftml', PChar(PANEL_FTML), Length(PANEL_FTML));
+  try
+    win := TFtFTMLWindow.Create(500, 400, 'Alias Slot Signal');
+    try
+      AssertNotNull('App FTML loads: ' + win.Host.LastError, win.LoadString(APP_FTML, 'app.ftml'));
+      netW := win.FindWidget('netPanel');
+      slotW := win.FindWidget('slotBtn');
+      statusW := win.FindWidget('statusLbl');
+      AssertNotNull('netW found', netW);
+      AssertNotNull('slotW found', slotW);
+      AssertNotNull('statusW found', statusW);
+
+      hdrLbl := nil;
+      innerVBox := nil;
+      for idx := 0 to netW.Children.Count - 1 do
+      begin
+        if TObject(netW.Children[idx]) is TFtLabel then
+          hdrLbl := TFtWidget(netW.Children[idx])
+        else if TObject(netW.Children[idx]) is TFtVBox then
+          innerVBox := TFtWidget(netW.Children[idx]);
+      end;
+      AssertNotNull('Inner Label found', hdrLbl);
+      AssertNotNull('Inner VBox found', innerVBox);
+      AssertEquals('Alias sets inner Label widget text', 'Appearance', TFtLabel(hdrLbl).Text);
+      AssertTrue('Caller child widget parented inside default slot TFtVBox', slotW.Parent = innerVBox);
+
+      innerBtnItem := win.FindItem('netPanel').FindById('innerBtn');
+      AssertNotNull('innerBtn item found inside netPanel', innerBtnItem);
+      win.Host.EmitItemSignal(innerBtnItem, 'clicked');
+      AssertEquals('Custom signal parameter updates status Label widget', 'Last:Appearance', TFtLabel(statusW).Text);
+    finally
+      win.Free();
+    end;
+  finally
+    ClearFTMLResources();
+  end;
+end;
+
+procedure TFTMLIntegrationTest.TestFTMLDynamicLoaderRepeaterAndCreateObject();
+var
+  win: TFtFTMLWindow;
+  colW, ldrW, btnW: TFtWidget;
+  colLabels: TFPList;
+  i: Integer;
+
+  procedure CollectLabels(AParent: TFtWidget; AOut: TFPList);
+  var
+    k: Integer;
+    ch: TFtWidget;
+  begin
+    AOut.Clear();
+    if (AParent = nil) or (AParent.Children = nil) then Exit;
+    for k := 0 to AParent.Children.Count - 1 do
+    begin
+      ch := TFtWidget(AParent.Children[k]);
+      if ch is TFtLabel then
+        AOut.Add(ch);
+    end;
+  end;
+
+begin
+  win := TFtFTMLWindow.Create(480, 360, 'Dynamic Widgets');
+  colLabels := TFPList.Create();
+  try
+    win.LoadString(
+      'Rectangle {' + LineEnding +
+      '  id: root;' + LineEnding +
+      '  property int clicks: 0;' + LineEnding +
+      '  ListModel {' + LineEnding +
+      '    id: fruits;' + LineEnding +
+      '    ListElement { name: "Apple" }' + LineEnding +
+      '    ListElement { name: "Banana" }' + LineEnding +
+      '  }' + LineEnding +
+      '  Column {' + LineEnding +
+      '    id: listCol;' + LineEnding +
+      '    width: 300; height: 220;' + LineEnding +
+      '    Label { text: "HDR"; }' + LineEnding +
+      '    Repeater {' + LineEnding +
+      '      id: rep;' + LineEnding +
+      '      model: fruits;' + LineEnding +
+      '      Label { text: name; }' + LineEnding +
+      '    }' + LineEnding +
+      '    Label { text: "FTR"; }' + LineEnding +
+      '  }' + LineEnding +
+      '  Component {' + LineEnding +
+      '    id: pageTpl;' + LineEnding +
+      '    Label { text: "LoadedText"; }' + LineEnding +
+      '  }' + LineEnding +
+      '  Component {' + LineEnding +
+      '    id: dynBtnTpl;' + LineEnding +
+      '    Button {' + LineEnding +
+      '      text: "DynClick";' + LineEnding +
+      '      onClicked: { root.clicks = root.clicks + 1; }' + LineEnding +
+      '    }' + LineEnding +
+      '  }' + LineEnding +
+      '  Loader {' + LineEnding +
+      '    id: ldr;' + LineEnding +
+      '    x: 0; y: 240; width: 200; height: 40;' + LineEnding +
+      '    sourceComponent: pageTpl;' + LineEnding +
+      '  }' + LineEnding +
+      '}',
+      'dyn.ftml');
+
+    AssertFalse('Dynamic FTML should load cleanly: ' + win.Host.LastError, win.Host.HasErrors);
+    colW := win.FindWidget('listCol');
+    ldrW := win.FindWidget('ldr');
+    AssertNotNull('Column widget created', colW);
+    AssertNotNull('Loader container widget created', ldrW);
+    AssertNull('Non-visual Repeater has no widget', win.FindWidget('rep'));
+    AssertNull('Non-visual ListModel has no widget', win.FindWidget('fruits'));
+
+    CollectLabels(colW, colLabels);
+    AssertEquals('Initial VBox has 4 TFtLabel children (HDR + 2 + FTR)', 4, colLabels.Count);
+    AssertEquals('HDR first', 'HDR', TFtLabel(colLabels[0]).Text);
+    AssertEquals('Apple second', 'Apple', TFtLabel(colLabels[1]).Text);
+    AssertEquals('Banana third', 'Banana', TFtLabel(colLabels[2]).Text);
+    AssertEquals('FTR fourth', 'FTR', TFtLabel(colLabels[3]).Text);
+
+    { Incremental append inserts widget right before FTR }
+    win.Host.Evaluate('fruits.append({ name: "Cherry" });');
+    CollectLabels(colW, colLabels);
+    AssertEquals('VBox now has 5 TFtLabel children', 5, colLabels.Count);
+    AssertEquals('Cherry inserted before FTR', 'Cherry', TFtLabel(colLabels[3]).Text);
+    AssertEquals('FTR stays last', 'FTR', TFtLabel(colLabels[4]).Text);
+
+    { Remove row 0 removes Apple TFtLabel cleanly }
+    win.Host.Evaluate('fruits.remove(0);');
+    CollectLabels(colW, colLabels);
+    AssertEquals('VBox now has 4 TFtLabel children', 4, colLabels.Count);
+    AssertEquals('Banana now index 1', 'Banana', TFtLabel(colLabels[1]).Text);
+    AssertEquals('Cherry now index 2', 'Cherry', TFtLabel(colLabels[2]).Text);
+
+    { Loader active toggle mounts/unmounts TFtLabel child widget }
+    CollectLabels(ldrW, colLabels);
+    AssertEquals('Loader initially mounted 1 TFtLabel', 1, colLabels.Count);
+    AssertEquals('Loaded widget text matches', 'LoadedText', TFtLabel(colLabels[0]).Text);
+    win.Host.Evaluate('ldr.active = false;');
+    CollectLabels(ldrW, colLabels);
+    AssertEquals('Inactive Loader unmounted child widget', 0, colLabels.Count);
+    win.Host.Evaluate('ldr.active = true;');
+    CollectLabels(ldrW, colLabels);
+    AssertEquals('Reactivated Loader re-mounted child widget', 1, colLabels.Count);
+
+    { createObject mounts live TFtButton with signal bridge and destroy unmounts it }
+    win.Host.Evaluate('var b = dynBtnTpl.createObject(listCol, {});');
+    btnW := nil;
+    for i := 0 to colW.Children.Count - 1 do
+      if TObject(colW.Children[i]) is TFtButton then
+        btnW := TFtWidget(colW.Children[i]);
+    AssertNotNull('Dynamically created TFtButton mounted in listCol', btnW);
+    TFtButton(btnW).OnClick(btnW);
+    AssertEquals('Dynamic button click signal invoked handler', 1.0, win.Host.RootItem.GetPropertyAsNumber('clicks'), 0.001);
+
+    win.Host.Evaluate('listCol.children[listCol.children.length - 1].destroy();');
+    btnW := nil;
+    for i := 0 to colW.Children.Count - 1 do
+      if TObject(colW.Children[i]) is TFtButton then
+        btnW := TFtWidget(colW.Children[i]);
+    AssertNull('Destroyed dynamic TFtButton unmounted cleanly', btnW);
+  finally
+    colLabels.Free();
+    win.Free();
+  end;
+end;
+
+procedure TFTMLIntegrationTest.TestFTMLTimersAnimationsStatesAndTwoWaySync();
+var
+  win: TFtFTMLWindow;
+  cardW, lblW, nbW, swW: TFtWidget;
+begin
+  win := TFtFTMLWindow.Create(480, 360, 'Timers Animations & Two-Way');
+  try
+    win.LoadString(
+      'Rectangle {' + LineEnding +
+      '  id: root;' + LineEnding +
+      '  property bool toggledFlag: false;' + LineEnding +
+      '  property int tickCount: 0;' + LineEnding +
+      '  property int connCount: 0;' + LineEnding +
+      '  property bool ovr: false;' + LineEnding +
+      '  Rectangle {' + LineEnding +
+      '    id: card;' + LineEnding +
+      '    x: 10; y: 10; width: 100; height: 40; color: "#000000";' + LineEnding +
+      '    Behavior on width { NumberAnimation { duration: 100; easing.type: "Linear"; } }' + LineEnding +
+      '    Behavior on color { ColorAnimation { duration: 100; } }' + LineEnding +
+      '  }' + LineEnding +
+      '  Label { id: statusLbl; x: 10; y: 60; text: "T:" + root.tickCount; }' + LineEnding +
+      '  Binding { target: statusLbl; property: "text"; value: "PAUSED"; when: root.ovr; }' + LineEnding +
+      '  Timer {' + LineEnding +
+      '    interval: 50; repeat: true; running: true;' + LineEnding +
+      '    onTriggered: { root.tickCount = root.tickCount + 1; }' + LineEnding +
+      '  }' + LineEnding +
+      '  Button { id: triggerBtn; x: 10; y: 90; text: "Go"; }' + LineEnding +
+      '  Connections { target: triggerBtn; onClicked: { root.connCount = root.connCount + 1; } }' + LineEnding +
+      '  Switch { id: sw; x: 10; y: 140; checked: root.toggledFlag; }' + LineEnding +
+      '  Notebook {' + LineEnding +
+      '    id: nb; x: 10; y: 180; width: 200; height: 100; activeTab: 0;' + LineEnding +
+      '    TabPage { title: "One"; }' + LineEnding +
+      '    TabPage { title: "Two"; }' + LineEnding +
+      '  }' + LineEnding +
+      '}',
+      'anim.ftml');
+
+    AssertFalse('Phase 4/5 FTML loaded cleanly: ' + win.Host.LastError, win.Host.HasErrors);
+    cardW := win.FindWidget('card');
+    lblW := win.FindWidget('statusLbl');
+    nbW := win.FindWidget('nb');
+    swW := win.FindWidget('sw');
+    AssertNotNull('Card widget', cardW);
+    AssertNotNull('Label widget', lblW);
+    AssertNotNull('Notebook widget', nbW);
+    AssertNotNull('Switch widget', swW);
+    AssertEquals('Initial card width 100', 100, cardW.Width);
+
+    { Behavior animates native TFtWidget width + ColorAnimation updates TFtContainer.Style }
+    win.Host.Evaluate('card.width = 200; card.color = "#ffffff";');
+    win.Host.Tick(50.0);
+    AssertEquals('Midpoint animated widget width 150', 150, cardW.Width);
+    AssertTrue('Midpoint ColorAnimation style #808080', Pos('#808080', cardW.Style) > 0);
+    AssertEquals('Timer triggered at 50ms', 'T:1', TFtLabel(lblW).Text);
+
+    win.Host.Tick(50.0);
+    AssertEquals('Completed animated widget width 200', 200, cardW.Width);
+    AssertEquals('Timer triggered twice at 100ms', 'T:2', TFtLabel(lblW).Text);
+
+    { Conditional Binding overrides label then restores live Timer counter }
+    win.Host.Evaluate('root.ovr = true;');
+    AssertEquals('Conditional Binding applied PAUSED', 'PAUSED', TFtLabel(lblW).Text);
+    win.Host.Tick(50.0);
+    AssertEquals('Timer still running while Label overridden', 'PAUSED', TFtLabel(lblW).Text);
+    win.Host.Evaluate('root.ovr = false;');
+    AssertEquals('Binding released & Label shows T:3', 'T:3', TFtLabel(lblW).Text);
+
+    { Connections reacts to Button click }
+    win.Host.EmitItemSignal(win.FindItem('triggerBtn'), 'clicked');
+    AssertEquals('Connections incremented connCount', 1.0, win.RootItem.GetPropertyAsNumber('connCount'), 0.001);
+
+    { Switch user toggle preserves outgoing checked binding }
+    TFtSwitch(swW).OnChange(swW, True);
+    AssertTrue('Switch checked synced back to FTML item', win.FindItem('sw').GetPropertyAsBoolean('checked'));
+    win.Host.Evaluate('root.toggledFlag = true; root.toggledFlag = false;');
+    AssertFalse('Outgoing checked binding still live after user toggle', TFtSwitch(swW).Checked);
+
+    { Notebook activeTab bidirectional sync }
+    TFtNotebook(nbW).ActiveIndex := 1;
+    AssertEquals('Notebook user tab change synced activeTab to 1', 1.0, win.FindItem('nb').GetPropertyAsNumber('activeTab'), 0.001);
+    win.Host.Evaluate('nb.activeTab = 0;');
+    AssertEquals('JS activeTab=0 synced back to TFtNotebook.ActiveIndex', 0, TFtNotebook(nbW).ActiveIndex);
+  finally
+    win.Free();
   end;
 end;
 

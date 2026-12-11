@@ -34,11 +34,13 @@ type
   private
     FItems: array of TFtFTMLEmbedItem;
     FItemCount: Integer;
+    FBaseDir: string;
 
     function ExtractFormDirective(const ASource: RawByteString): string;
     function MakeArrayName(const AFormName: string): string;
     function SanitizeIdent(const S: string): string;
     function StripExt(const S: string): string;
+    function ComputeStoredPath(const AFileName: string): string;
   public
     constructor Create();
     destructor Destroy(); override;
@@ -52,6 +54,7 @@ type
 
     function  GetItem(AIndex: Integer): TFtFTMLEmbedItem;
     property  ItemCount: Integer read FItemCount;
+    property  BaseDir: string read FBaseDir write FBaseDir;
   end;
 
 { Convenience functions }
@@ -67,6 +70,7 @@ begin
   inherited Create();
   FItemCount := 0;
   SetLength(FItems, 0);
+  FBaseDir := '';
 end;
 
 destructor TFtFTMLEmbedder.Destroy();
@@ -141,18 +145,39 @@ begin
   Result := 'FTML_DATA_' + SanitizeIdent(AFormName);
 end;
 
+function TFtFTMLEmbedder.ComputeStoredPath(const AFileName: string): string;
+var
+  absBase, absFile: string;
+begin
+  Result := StringReplace(AFileName, '\', '/', [rfReplaceAll]);
+  while Copy(Result, 1, 2) = './' do
+    Delete(Result, 1, 2);
+  if FBaseDir <> '' then
+  begin
+    absBase := IncludeTrailingPathDelimiter(ExpandFileName(FBaseDir));
+    absFile := ExpandFileName(AFileName);
+    if Pos(absBase, absFile) = 1 then
+      Result := StringReplace(Copy(absFile, Length(absBase) + 1, MaxInt), '\', '/', [rfReplaceAll])
+    else
+      Result := ExtractFileName(AFileName);
+  end
+  else if (Length(Result) > 0) and (Result[1] = '/') then
+    Result := ExtractFileName(AFileName);
+end;
+
 procedure TFtFTMLEmbedder.AddSource(const AName, AFileName: string; const ASource: RawByteString);
 var
   item: TFtFTMLEmbedItem;
-  directive: string;
+  directive, storedPath: string;
 begin
   directive := ExtractFormDirective(ASource);
+  storedPath := ComputeStoredPath(AFileName);
   item.FormName := AName;
   if item.FormName = '' then
     item.FormName := directive;
   if item.FormName = '' then
-    item.FormName := StripExt(AFileName);
-  item.FileName := ExtractFileName(AFileName);
+    item.FormName := StripExt(storedPath);
+  item.FileName := storedPath;
   item.Source := ASource;
 
   Inc(FItemCount);
@@ -194,19 +219,30 @@ var
   descType, descName: TResourceDesc;
   i: Integer;
   item: TFtFTMLEmbedItem;
-  formNameUpper: string;
+  resNameUpper, manifestText: string;
+  usedNames, manifestLines: TStringList;
 begin
   if FItemCount = 0 then
     raise Exception.Create('No FTML documents to embed into resource.');
 
   res := TResources.Create();
+  usedNames := TStringList.Create();
+  usedNames.CaseSensitive := False;
+  manifestLines := TStringList.Create();
   try
     for i := 0 to FItemCount - 1 do
     begin
       item := FItems[i];
-      formNameUpper := UpperCase(item.FormName);
+      if (Pos('/', item.FormName) > 0) or (Pos('\', item.FormName) > 0) or
+         (usedNames.IndexOf(UpperCase(item.FormName)) >= 0) then
+        resNameUpper := 'FTML_BUNDLE_' + IntToStr(i)
+      else
+        resNameUpper := UpperCase(item.FormName);
+      usedNames.Add(resNameUpper);
+      manifestLines.Add(item.FileName + '=' + resNameUpper);
+
       descType := TResourceDesc.Create(10); // RT_RCDATA = 10
-      descName := TResourceDesc.Create(formNameUpper);
+      descName := TResourceDesc.Create(resNameUpper);
       raw := TGenericResource.Create(descType, descName);
       descType.Free();
       descName.Free();
@@ -214,9 +250,22 @@ begin
         raw.RawData.WriteBuffer(item.Source[1], Length(item.Source));
       res.Add(raw);
     end;
+
+    manifestText := manifestLines.Text;
+    descType := TResourceDesc.Create(10); // RT_RCDATA = 10
+    descName := TResourceDesc.Create('__FTML_MANIFEST');
+    raw := TGenericResource.Create(descType, descName);
+    descType.Free();
+    descName.Free();
+    if Length(manifestText) > 0 then
+      raw.RawData.WriteBuffer(manifestText[1], Length(manifestText));
+    res.Add(raw);
+
     ForceDirectories(ExtractFileDir(ExpandFileName(AOutResFile)));
     res.WriteToFile(AOutResFile);
   finally
+    manifestLines.Free();
+    usedNames.Free();
     res.Free();
   end;
 end;
@@ -253,7 +302,7 @@ begin
     for i := 0 to FItemCount - 1 do
     begin
       item := FItems[i];
-      arrName := MakeArrayName(item.FormName);
+      arrName := MakeArrayName(item.FormName + '_' + IntToStr(i));
       sl.Add('const');
       sl.Add('  ' + arrName + ': array[0..' + IntToStr(Length(item.Source) - 1) + '] of Byte = (');
 
@@ -286,7 +335,7 @@ begin
     for i := 0 to FItemCount - 1 do
     begin
       item := FItems[i];
-      arrName := MakeArrayName(item.FormName);
+      arrName := MakeArrayName(item.FormName + '_' + IntToStr(i));
       sl.Add('  RegisterFTMLResource(''' + StringReplace(item.FormName, '''', '''''', [rfReplaceAll]) +
         ''', ''' + StringReplace(item.FileName, '''', '''''', [rfReplaceAll]) +
         ''', PChar(@' + arrName + '[0]), ' + IntToStr(Length(item.Source)) + ');');

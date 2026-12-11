@@ -40,10 +40,10 @@
     --track-border: #94a3b8;
 
     /* Scrollbar */
-    --scrollbar-track: #f0f2f5;
-    --scrollbar-thumb: #cbd5e1;
-    --scrollbar-hover: #94a3b8;
-    --scrollbar-active: #64748b;
+    --scrollbar-track: rgba(15, 23, 42, 0.08);
+    --scrollbar-thumb: rgba(15, 23, 42, 0.34);
+    --scrollbar-hover: rgba(15, 23, 42, 0.56);
+    --scrollbar-active: rgba(15, 23, 42, 0.74);
 
     /* Baseline defaults for window and inheriting widgets */
     background-color: var(--window-bg);
@@ -90,10 +90,10 @@
     --track-border: #52525b;
 
     /* Dark Scrollbar */
-    --scrollbar-track: #18181b;
-    --scrollbar-thumb: #3f3f46;
-    --scrollbar-hover: #52525b;
-    --scrollbar-active: #71717a;
+    --scrollbar-track: rgba(255, 255, 255, 0.08);
+    --scrollbar-thumb: rgba(255, 255, 255, 0.30);
+    --scrollbar-hover: rgba(255, 255, 255, 0.52);
+    --scrollbar-active: rgba(255, 255, 255, 0.72);
 }
 
 window {
@@ -165,7 +165,7 @@ label {
 scrollbar {
     background-color: var(--scrollbar-track);
     color: var(--scrollbar-thumb);
-    border-radius: 3px;
+    border-radius: 9999px;
     transition: all 150ms ease;
 }
 
