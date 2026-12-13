@@ -12,7 +12,18 @@
     <outputDirectory>../../bin</outputDirectory>
   </build>
 
+  <compilers>
+    <compiler>
+      <name>blaise</name>
+      <minimumVersion>0.16.0</minimumVersion>
+    </compiler>
+  </compilers>
+
   <dependencies>
+    <dependency>
+      <name>floria-bindings</name>
+      <version>0.0.1-SNAPSHOT</version>
+    </dependency>
     <dependency>
       <name>floria-core</name>
       <version>0.0.1-SNAPSHOT</version>

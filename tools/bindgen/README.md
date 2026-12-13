@@ -1,7 +1,7 @@
 # Generated XCB Bindings
 
-The `Floria.XCB.*` units are generated from C headers
-with **blaise-bindgen**. Their headers contain a `DO NOT EDIT` marker.
+The XCB binding units in `bindings/src/main/pascal/` are generated from C headers
+with **blaise-bindgen** using Blaise flat unit naming. Their headers contain a `DO NOT EDIT` marker.
 
 This directory records the mapping and regeneration commands so the generated
 code is reproducible. The checked-in units do **not** currently record the exact
@@ -13,19 +13,19 @@ generator version; record it here before the next regeneration.
 
 | Unit | Headers / library | Notes |
 |---|---|---|
-| `Floria.XCB` | `xcb` | Core protocol |
-| `Floria.XCB.ICCCM` | `xcb-icccm` | ICCCM helpers |
-| `Floria.XCB.EWMH` | `xcb-ewmh` | EWMH helpers |
-| `Floria.XCB.RandR` | `xcb-randr` | Contains a manual union workaround |
-| `Floria.XCB.Render` | `xcb-render` | |
-| `Floria.XCB.SHM` | `xcb-shm` | |
-| `Floria.XCB.Shape` | `xcb-shape` | |
-| `Floria.XCB.XFixes` | `xcb-xfixes` | |
-| `Floria.XCB.Cursor` | `xcb-cursor` | |
-| `Floria.XCB.KeySyms` | `xcb-keysyms` | |
-| `Floria.XCB.KeySymDefs` | X11 `keysymdef.h` | Constant catalog |
-| `Floria.XCB.Composite` | `xcb-composite` | Currently hand-written |
-| `Floria.XCB.Damage` | `xcb-damage` | Currently hand-written |
+| `xcb` | `xcb` | Core protocol |
+| `xcb_icccm` | `xcb-icccm` | ICCCM helpers |
+| `xcb_ewmh` | `xcb-ewmh` | EWMH helpers |
+| `xcb_randr` | `xcb-randr` | Contains a manual union workaround |
+| `xcb_render` | `xcb-render` | |
+| `xcb_shm` | `xcb-shm` | |
+| `xcb_shape` | `xcb-shape` | |
+| `xcb_xfixes` | `xcb-xfixes` | |
+| `xcb_cursor` | `xcb-cursor` | |
+| `xcb_keysyms` | `xcb-keysyms` | |
+| `x11_keysymdef` | X11 `keysymdef.h` | Constant catalog |
+| `xcb_composite` | `xcb-composite` | Currently hand-written |
+| `xcb_damage` | `xcb-damage` | Currently hand-written |
 
 `Floria.XCB.WM`, `Floria.XCB.WM.Compositor`, and the inline Xinerama bindings
 in `floria.xcb.wm.pas` are hand-written first-party code, not generated.
@@ -38,12 +38,14 @@ The generated headers use the following pattern:
 
 ```bash
 bindgen --header /usr/include/xcb/xcb.h \
-        --unit Floria.XCB \
-        --lib xcb
+        --unit xcb \
+        --lib xcb \
+        --out bindings/src/main/pascal/xcb.pas
 
 bindgen --header /usr/include/xcb/xcb_icccm.h \
-        --unit Floria.XCB.ICCCM \
-        --lib xcb-icccm
+        --unit xcb_icccm \
+        --lib xcb-icccm \
+        --out bindings/src/main/pascal/xcb_icccm.pas
 ```
 
 Repeat for each row in the table. Record the exact bindgen version used:
@@ -66,15 +68,15 @@ Suggested pinned workflow:
 
 ## Known limitations
 
-- `floria.xcb.randr.pas` contains a hand-written variant record for
+- `xcb_randr.pas` contains a hand-written variant record for
   `xcb_randr_notify_data_t` because the generator did not emit the C union.
   Regenerate once bindgen can represent unions; do not hand-edit other generated
   code.
-- `Floria.XCB.Composite` and `Floria.XCB.Damage` are presently hand-written.
+- `xcb_composite` and `xcb_damage` are presently hand-written.
   They should move into the generated set when the generator supports their
   request/reply signatures.
 - Xinerama is used only as a legacy multi-head fallback and is declared inline
-  in `floria.xcb.wm.pas`. It should become a generated `Floria.XCB.Xinerama`
+  in `floria.xcb.wm.pas`. It should become a generated `xcb_xinerama`
   unit if it becomes a first-class dependency.
 
 ---

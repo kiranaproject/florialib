@@ -17,18 +17,16 @@
 
 program ftml_embed;
 
-{$mode objfpc}{$H+}
-
 uses
   Classes, SysUtils, Floria.Toolkit.FTML.Embed;
 
-procedure ShowUsage(AExitCode: Integer = 0);
+procedure ShowUsage(AExitCode: Int32 = 0);
 begin
   WriteLn('ftml_embed — Floria Toolkit FTML resource compiler');
   WriteLn('Usage:');
   WriteLn('  ftml_embed --res <output.res> [--form Name=file.ftml] file.ftml [...]');
   WriteLn('  ftml_embed --out <output.pas> [--unit <UnitName>] file.ftml [...]');
-  WriteLn;
+  WriteLn();
   WriteLn('Options:');
   WriteLn('  -r, --res <file.res>   Emit Free Pascal binary resource file (.res)');
   WriteLn('  -o, --out <file>       Output file (.res or .pas)');
@@ -41,7 +39,7 @@ end;
 
 var
   embedder: TFtFTMLEmbedder;
-  i, eqAt: Integer;
+  i, eqAt: Int32;
   arg, outArg, unitArg, formArg, fileArg: string;
   isRes: Boolean;
 begin
@@ -89,8 +87,8 @@ begin
         if i > ParamCount() then ShowUsage();
         formArg := ParamStr(i);
         eqAt := Pos('=', formArg);
-        if eqAt > 0 then
-          embedder.AddFile(Copy(formArg, eqAt + 1, MaxInt), Copy(formArg, 1, eqAt - 1))
+        if eqAt >= 0 then
+          embedder.AddFile(Copy(formArg, eqAt + 1, Length(formArg) - eqAt - 1), Copy(formArg, 0, eqAt))
         else
           embedder.AddFile(formArg, '');
       end
@@ -98,7 +96,7 @@ begin
       begin
         ShowUsage();
       end
-      else if (Length(arg) > 0) and (arg[1] = '-') then
+      else if (Length(arg) > 0) and (arg[0] = Ord('-')) then
       begin
         WriteLn(StdErr, 'ftml_embed: unknown option ', arg);
         Halt(2);
@@ -107,8 +105,8 @@ begin
       begin
         fileArg := arg;
         eqAt := Pos('=', fileArg);
-        if (eqAt > 0) and (not FileExists(fileArg)) then
-          embedder.AddFile(Copy(fileArg, eqAt + 1, MaxInt), Copy(fileArg, 1, eqAt - 1))
+        if (eqAt >= 0) and (not FileExists(fileArg)) then
+          embedder.AddFile(Copy(fileArg, eqAt + 1, Length(fileArg) - eqAt - 1), Copy(fileArg, 0, eqAt))
         else
           embedder.AddFile(fileArg, '');
       end;
@@ -126,10 +124,9 @@ begin
 
     if isRes then
     begin
-      if outArg = '' then
-        outArg := 'ftml_resources.res';
-      embedder.EmitRes(outArg);
-      WriteLn('ftml_embed: wrote resource file ', outArg, ' (', embedder.ItemCount, ' document(s))');
+      WriteLn(StdErr, 'ftml_embed: binary .res output is no longer supported;');
+      WriteLn(StdErr, 'emit a Pascal resource unit with --out <file.pas> instead.');
+      Halt(2);
     end
     else
     begin

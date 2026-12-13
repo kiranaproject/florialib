@@ -2,16 +2,16 @@
 
 ## Build & Installation Workflow
 
-Whenever any source file in `src/main/pascal/` (or `floria-toolkit/src/main/resources/`) is added, modified, or refactored:
+Whenever any source file in `<module>/src/main/pascal/` (or `toolkit/src/main/resources/`) is added, modified, or refactored:
 
 1. **Verify manifests and docs**: `python3 scripts/check-repo.py`
-2. **Install to local repository and test**: **Always** run `./build.sh install` followed by `./build.sh test` (all tests must pass with `E:0 F:0`). If an interface changes in `floria-toolkit`, run `pasbuild clean` beforehand if incremental `.ppu` checksums conflict.
+2. **Install to local repository and test**: **Always** run `./build.sh install` followed by `./build.sh test` (all tests must pass with `E:0 F:0`). If an interface changes in `toolkit`, run `./build.sh clean` beforehand if incremental `.bif`/`.o` files conflict.
 
 The `pic` profile adds `-Cg` (Position-Independent Code). It is enabled by default for reactor builds so downstream shared libraries (`libft.so` in `floria-toolkit`) can link against the installed modules.
 
 ## Dependencies
 
-- **Zero external Pascal package dependencies for core/toolkit**: Core modules (`floria-core` through `floria-toolkit` and `florialib`) have no Pasbuild package dependencies (`fpgui-framework` is not used; `ftpas` is retired). Optional `floria-ftml` depends on `floriajs`. All CPU vector rasterization (`Floria.Raster.*`, `Floria.Canvas.CPU`) and dynamic system FFI bindings (`Floria.Font.FreeType`, `Floria.Text.HarfBuzz`, `Floria.GL`, `Floria.EGL`, `Floria.XCB.*`) are first-party Object Pascal.
+- **Zero external Pascal package dependencies for core/toolkit**: Core modules (`bindings`, `core` through `toolkit`) have no external Pasbuild package dependencies (`fpgui-framework` is not used; `ftpas` is retired). Optional `ftml` (`floria-ftml`) depends on `floriajs`. All CPU vector rasterization (`Floria.Raster.*`, `Floria.Canvas.CPU`) and dynamic system FFI bindings (`Floria.Font.FreeType`, `Floria.Text.HarfBuzz`, `Floria.GL`, `Floria.EGL`, `xcb*`, `x11_keysymdef`) are first-party Object Pascal or bindings.
 
 ## Pasbuild Configuration File
 

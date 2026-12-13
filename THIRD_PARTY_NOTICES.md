@@ -40,7 +40,7 @@ nor `agg_*` sources remain linked or vendored.
 
 ## XCB bindings
 
-The `Floria.XCB.*` and `Floria.X11.KeySym` units are generated bindings for the
+The `xcb*` and `x11_keysymdef` units in `bindings/` are generated bindings for the
 X Window System's XCB libraries. XCB is developed by the X.Org Foundation and
 is distributed under the MIT License. The generated Pascal declarations are
 derived from the public XCB protocol headers.

@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <project>
-  <name>florialib-parent</name>
+  <name>florialib</name>
   <version>0.0.1-SNAPSHOT</version>
   <author>Dio Affriza</author>
   <license>MPL 2.0</license>
@@ -8,19 +8,26 @@
   <build>
     <packaging>pom</packaging>
   </build>
+  
+  <compilers>
+    <compiler>
+      <name>blaise</name>
+      <minimumVersion>0.16.0</minimumVersion>
+    </compiler>
+  </compilers>
 
   <modules>
-    <module>floria-core</module>
-    <module>floria-path</module>
-    <module>floria-image</module>
-    <module>floria-dom</module>
-    <module>floria-text</module>
-    <module>floria-canvas</module>
-    <module>floria-svg</module>
-    <module>floria-gpu</module>
-    <module>floria-xcb</module>
-    <module>floria-toolkit</module>
-    <module>floria-ftml</module>
-    <module>florialib</module>
+    <module>bindings</module>
+    <module>core</module>
+    <module>path</module>
+    <module>image</module>
+    <module>dom</module>
+    <module>text</module>
+    <module>canvas</module>
+    <module>svg</module>
+    <module>gpu</module>
+    <module>xcb</module>
+    <module>toolkit</module>
+    <module>ftml</module>
   </modules>
 </project>

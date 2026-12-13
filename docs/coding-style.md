@@ -164,17 +164,16 @@ pasbuild install -p pic
 ```
 
 ### Adding a New Unit
-1. Create `src/main/pascal/Floria.<Subsystem>.<Role>.pas`.
-2. Implement using `{$mode objfpc}{$H+}` and the conventions above.
-3. Add the unit to `src/main/pascal/florialib.pas` and `florialib.lpk`.
-4. Create the corresponding test unit in `src/test/pascal/Floria.<Subsystem>.<Role>.Test.pas`.
-5. Register the test class in its `initialization` section:
+1. Create `<module>/src/main/pascal/<module>.<role>.pas` (for example `core/src/main/pascal/floria.example.pas`).
+2. Implement using Blaise conventions (`static`, 0-based strings, mandatory `()`).
+3. Create the corresponding test unit in `<module>/src/test/pascal/<module>.<role>.test.pas`.
+4. Register the test class in its `initialization` section:
    ```pascal
    initialization
      RegisterTest(TMyTestSuite);
    end.
    ```
-6. Add the test unit to `src/test/pascal/TestRunner.pas` `uses` clause.
-7. Run `pasbuild test -p pic` and ensure `E:0 F:0`.
-8. Run `python3 scripts/check-repo.py` to verify package/umbrella consistency.
-9. Run `pasbuild install -p pic` to publish the updated units to `~/.pasbuild/repository/`.
+5. Add the test unit to `<module>/src/test/pascal/TestRunner.pas` `uses` clause.
+6. Run `./build.sh test` and ensure all tests pass.
+7. Run `python3 scripts/check-repo.py` to verify repository consistency.
+8. Run `./build.sh install` to publish the updated units to `~/.pasbuild/repository/`.

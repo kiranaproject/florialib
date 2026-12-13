@@ -12,29 +12,31 @@ its own layer, but should not depend on a higher layer.
 
 ```
 +---------------------------------------------------------------+
-| Optional declarative layer: floria-ftml (+ floriajs),         |
-| tools/ftml-embed (RT_RCDATA .res / Pascal unit generator)     |
+| Optional declarative layer: floria-ftml (ftml/, + floriajs),    |
+| tools/ftml-embed (Pascal resource unit generator)             |
 +---------------------------------------------------------------+
-| Meta-package: florialib (umbrella re-export; excludes FTML)   |
+| Desktop GUI toolkit: floria-toolkit (toolkit/)                |
+| Windows, Widgets, Themes/Icons, Dialogs, X11/EGL/XDND         |
 +---------------------------------------------------------------+
-| Desktop GUI toolkit: floria-toolkit (Floria.Toolkit.*)        |
-| Windows, Widgets, Themes/Icons (.res), Dialogs, X11/EGL/XDND  |
+| Leaves: floria-xcb (xcb/) | floria-gpu (gpu/) |               |
+|         floria-svg (svg/)                                     |
 +---------------------------------------------------------------+
-| Leaves: floria-xcb | floria-gpu | floria-svg                  |
-+---------------------------------------------------------------+
-| Retained / 2D rendering: floria-canvas                        |
+| Retained / 2D rendering: floria-canvas (canvas/)              |
 | Floria.Raster.*, Floria.Canvas, Canvas.CPU, Canvas.Paragraph, |
 | Floria.DisplayList.*                                          |
 +---------------------------------------------------------------+
-| Typography: floria-text          | Document/style: floria-dom |
+| Typography: floria-text (text/)  | Document: floria-dom (dom/)|
 | Floria.Font*, Floria.Text.*      | Floria.CSS/XML/HTML.*      |
 +---------------------------------------------------------------+
-| Image / Paths: floria-image      | floria-path                |
+| Image: floria-image (image/)     | Paths: floria-path (path/) |
 | Floria.Image.*                   | Floria.Path.*              |
 +---------------------------------------------------------------+
-| Foundation: floria-core                                       |
+| Foundation: floria-core (core/)                               |
 | Floria.Errors, Geometry, Blend, ColorSpace, Hash.*,           |
 | Compression.*, Unicode.BiDi                                   |
++---------------------------------------------------------------+
+| Bindings: floria-bindings (bindings/)                         |
+| xcb*, x11_keysymdef                                           |
 +---------------------------------------------------------------+
 ```
 
@@ -54,22 +56,22 @@ its own layer, but should not depend on a higher layer.
 4. **Only `floria-xcb` and `floria-toolkit` backends may depend on X server bindings.** Canvas, image, CSS, and text code must not link XCB.
 5. **Widget implementations must avoid circular `EGL -> X11 -> Menus` dependencies.** `TFtCustomWindow` exposes virtual hooks (`SetHardwareAccelerated`) so widget units depend only on `Floria.Toolkit.Window`.
 6. **Generated units are leaves.** Do not add hand-written logic to them; wrap them from first-party units instead.
-7. **`floria-ftml` is optional.** The `florialib` meta-package does not depend on `floria-ftml` or `floriajs`, allowing non-FTML consumers (including `floria-toolkit` C-ABI `libft.so` and `wmsama`) to build without `floriajs`.
+7. **`floria-ftml` is optional.** `floria-toolkit` (`toolkit/`) does not depend on `floria-ftml` or `floriajs`, allowing non-FTML consumers (including `wmsama`) to build without `floriajs`.
 
 The repository is structured as a multi-module PasBuild aggregator
-(`florialib-parent` in root `project.xml`) publishing `floria-core`,
-`floria-path`, `floria-image`, `floria-dom`, `floria-text`, `floria-canvas`,
-`floria-svg`, `floria-gpu`, `floria-xcb`, `floria-toolkit`, `floria-ftml`, and
-the `florialib` compatibility meta-package, alongside `tools/ftml-embed`.
+(`florialib` in root `project.xml`) publishing `floria-bindings` (`bindings/`),
+`floria-core` (`core/`), `floria-path` (`path/`), `floria-image` (`image/`),
+`floria-dom` (`dom/`), `floria-text` (`text/`), `floria-canvas` (`canvas/`),
+`floria-svg` (`svg/`), `floria-gpu` (`gpu/`), `floria-xcb` (`xcb/`),
+`floria-toolkit` (`toolkit/`), and `floria-ftml` (`ftml/`), alongside `tools/ftml-embed`.
 
 ---
 
 ## 3. External package policy
 
-Core `florialib` modules (`floria-core` through `floria-toolkit` and the
-`florialib` umbrella) have zero external Pascal package dependencies
-(`fpgui-framework`, AggPas, and retired `ftpas` are not used). Optional
-`floria-ftml` depends on `floriajs` in `~/.pasbuild/repository/`. System C
+Core `florialib` modules (`floria-bindings` and `floria-core` through `floria-toolkit`)
+have zero external Pascal package dependencies (`fpgui-framework`, AggPas, and retired `ftpas`
+are not used). Optional `floria-ftml` depends on `floriajs` in `~/.pasbuild/repository/`. System C
 libraries (`libfreetype`, `libharfbuzz`, `libxcb`, `libEGL`, `libGLESv2`) are
 bound dynamically or via generated thin leaves.
 
@@ -82,19 +84,19 @@ marked `DO NOT EDIT` in their headers:
 
 | Unit | Header / library |
 |---|---|
-| `Floria.XCB` | `xcb` |
-| `Floria.XCB.ICCCM` | `xcb-icccm` |
-| `Floria.XCB.EWMH` | `xcb-ewmh` |
-| `Floria.XCB.RandR` | `xcb-randr` |
-| `Floria.XCB.Render` | `xcb-render` |
-| `Floria.XCB.SHM` | `xcb-shm` |
-| `Floria.XCB.Shape` | `xcb-shape` |
-| `Floria.XCB.XFixes` | `xcb-xfixes` |
-| `Floria.XCB.Cursor` | `xcb-cursor` |
-| `Floria.XCB.KeySyms` | `xcb-keysyms` |
-| `Floria.XCB.KeySymDefs` | X11 keysymdef constants |
+| `xcb` | `xcb` |
+| `xcb_icccm` | `xcb-icccm` |
+| `xcb_ewmh` | `xcb-ewmh` |
+| `xcb_randr` | `xcb-randr` |
+| `xcb_render` | `xcb-render` |
+| `xcb_shm` | `xcb-shm` |
+| `xcb_shape` | `xcb-shape` |
+| `xcb_xfixes` | `xcb-xfixes` |
+| `xcb_cursor` | `xcb-cursor` |
+| `xcb_keysyms` | `xcb-keysyms` |
+| `x11_keysymdef` | X11 keysymdef constants |
 
-`Floria.XCB.Composite` and `Floria.XCB.Damage` are currently hand-written
+`xcb_composite` and `xcb_damage` in `bindings/` are currently hand-written
 bindings. They should be regenerated with the rest of the XCB family when the
 generator supports the required requests. Xinerama queries used as a legacy
 multi-head fallback are declared inline in `floria.xcb.wm.pas`.
@@ -164,10 +166,7 @@ connection.
 
 - `target/` contains Pasbuild output, including `target/units` and the test
   runner.
-- `target/lazarus/` is the Lazarus package unit output directory.
-- `src/main/pascal/lib/` is obsolete and must not be recreated; it was removed
-  because Pasbuild added it to the unit search path and stale Lazarus `.ppu`
-  files could shadow fresh units.
+- `src/main/pascal/lib/` is obsolete and must not be recreated.
 - Compile with the `pic` profile (`-Cg`) when the units will be linked into a
   shared library.
 
@@ -176,7 +175,7 @@ connection.
 ## 9. Error handling
 
 First-party exceptions derive from `EFloriaError` in
-[`floria.errors.pas`](../floria-core/src/main/pascal/floria.errors.pas). Backends that
+[`floria.errors.pas`](../core/src/main/pascal/floria.errors.pas). Backends that
 cannot perform an advertised operation should raise `EFloriaNotSupported`
 rather than silently doing nothing. Current examples are GPU paragraph playback
 and GPU layer compositing.

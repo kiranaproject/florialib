@@ -8,7 +8,7 @@ Developed by **Dio Affriza**, licensed under the **Mozilla Public License 2.0 (M
 
 ## Subsystems Overview
 
-`florialib` is organized as a 12-module PasBuild reactor (`floria-core`, `floria-path`, `floria-image`, `floria-dom`, `floria-text`, `floria-canvas`, `floria-svg`, `floria-gpu`, `floria-xcb`, `floria-toolkit`, `floria-ftml`, and `florialib`) plus `tools/ftml-embed`:
+`florialib` is organized as a 12-module PasBuild reactor (`bindings/`, `core/`, `path/`, `image/`, `dom/`, `text/`, `canvas/`, `svg/`, `gpu/`, `xcb/`, `toolkit/`, and `ftml/`) plus `tools/ftml-embed`:
 
 ```
   ┌─────────────────────────────────────────────────────────────────────────────────┐
@@ -57,8 +57,8 @@ Developed by **Dio Affriza**, licensed under the **Mozilla Public License 2.0 (M
 
 ### Prerequisites
 
-- **Free Pascal Compiler** (FPC 3.2.0 or newer, recommended: FPC 3.2.3+).
-- **Pasbuild** build tool (`florialib.lpk` covers core/toolkit modules; `floria-ftml` depends on `floriajs` in `~/.pasbuild/repository/`).
+- **Blaise Compiler** (`0.16.0+`).
+- **Pasbuild** build tool (`floria-ftml` depends on `floriajs` in `~/.pasbuild/repository/`).
 - Standard Linux/Unix X11 development libraries (`libxcb`, `libxcb-composite`, `libxcb-damage`, `libxcb-render`, `libxcb-randr`, `libxcb-shape`, `libxcb-shm`, `libxcb-xfixes`, `libxcb-cursor`, `libxcb-keysyms`, `libxcb-icccm`, `libxcb-ewmh`, `libxcb-xinerama`, `libfreetype`, `libharfbuzz`, `libEGL`, `libGLESv2`).
 
 ### Compiling and Installing
@@ -67,7 +67,7 @@ Developed by **Dio Affriza**, licensed under the **Mozilla Public License 2.0 (M
 ./build.sh install
 ```
 
-`build.sh` compiles resource bundles (`ft_icons.res`, `ft_themes.res`), builds all 12 reactor modules with `-Cg` (Position-Independent Code), installs them into `~/.pasbuild/repository/`, and installs `ftml_embed`.
+`build.sh` generates pure-Pascal resource units (`Floria.Toolkit.Icons.Data`, `Floria.Toolkit.Theme.Data`), builds all 12 reactor modules, installs them into `~/.pasbuild/repository/`, and installs `ftml_embed`.
 
 ### Running the Test Suite
 
@@ -78,12 +78,8 @@ Developed by **Dio Affriza**, licensed under the **Mozilla Public License 2.0 (M
 A clean build and test execution:
 
 ```bash
-pasbuild clean && ./build.sh test
+./build.sh clean && ./build.sh test
 ```
-
-### Using in Lazarus IDE
-
-Open `florialib/src/main/pascal/florialib.lpk` in Lazarus, click **Compile**, and add it as a required package in your project. `florialib.lpk` depends only on the RTL/FCL and contains pure Object Pascal units (excluding optional `floria-ftml`).
 
 ---
 

@@ -459,16 +459,12 @@ The phase-table counts above are historical per phase. Run `pasbuild test -p pic
 
 ## 12. Adding a New Unit (Checklist)
 
-1. Create `src/main/pascal/Floria.<Subsystem>.<Role>.pas`.
-2. Start with `{$mode objfpc}{$H+}` and add `Contnrs` to `uses` if you need
-   `TObjectList`.
+1. Create `<module>/src/main/pascal/<module>.<role>.pas`.
+2. Use Blaise conventions (`static`, 0-based strings, `()` on zero-parameter routines).
 3. Use `//` for all comments; avoid `{ }` block comments containing `{`/`}`.
-4. Follow all coding style rules in §9 (casing, indentation, `()` on
-   zero-parameter routines, exception handling).
-5. Add the unit to `src/main/pascal/florialib.pas` and `florialib.lpk`.
-6. Create a matching test unit `src/test/pascal/Floria.<Subsystem>.<Role>.Test.pas`.
-7. Add the test unit to `src/test/pascal/TestRunner.pas` `uses` clause.
-8. Run `pasbuild test -p pic` and confirm `E:0 F:0`.
-9. Run `python3 scripts/check-repo.py` to verify package/umbrella consistency.
-10. Run `pasbuild install -p pic` to publish the updated units to the local repository
+4. Create a matching test unit `<module>/src/test/pascal/<module>.<role>.test.pas`.
+5. Add the test unit to `<module>/src/test/pascal/TestRunner.pas` `uses` clause.
+6. Run `./build.sh test` and confirm all tests pass.
+7. Run `python3 scripts/check-repo.py` to verify repository consistency.
+8. Run `./build.sh install` to publish the updated units to the local repository
     for dependent projects.

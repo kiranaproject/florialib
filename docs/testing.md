@@ -76,14 +76,12 @@ Mesa's `llvmpipe` provides a software GL implementation suitable for CI.
 
 `scripts/ci.sh` performs:
 
-1. `pasbuild resolve -p pic` and checks that `-Cg` is present.
-2. `scripts/check-repo.py` (unit/package/umbrella links and documentation links).
-3. A clean build and full test run (wrapped in `xvfb-run` when no display is set).
-4. `pasbuild install -p pic`.
-5. `lazbuild src/main/pascal/florialib.lpk`.
+1. `scripts/check-repo.py` (unit headers, doc links, tracked artifacts, and clean dependency policy).
+2. A clean build and full test run (`./build.sh clean && ./build.sh test`, wrapped in `xvfb-run` when no display is set).
+3. `./build.sh install`.
 
 CI should set `FLORIA_REQUIRE_DISPLAY=1` and `FLORIA_REQUIRE_GL=1` after
-provisioning Xvfb and Mesa. The script assumes FPC and Pasbuild (plus `floriajs`
+provisioning Xvfb and Mesa. The script assumes Blaise and Pasbuild (plus `floriajs`
 when building `floria-ftml`) are installed.
 
 ---

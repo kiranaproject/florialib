@@ -2,9 +2,9 @@
 # Reproducible local/CI check for florialib.
 #
 # Requirements:
-#   - FPC 3.2.3+
-#   - Pasbuild 1.9+
-#   - lazbuild and python3
+#   - Blaise Compiler (0.16.0+)
+#   - Pasbuild 1.11+
+#   - python3
 #
 # CI should export FLORIA_REQUIRE_DISPLAY=1 and FLORIA_REQUIRE_GL=1 after
 # provisioning Xvfb and a software OpenGL implementation (Mesa llvmpipe).
@@ -19,35 +19,25 @@ export FLORIA_REQUIRE_GL="${FLORIA_REQUIRE_GL:-0}"
 # explicitly. Do not force it here: some Mesa/EGL versions crash during
 # context teardown when software rendering is forced globally.
 
-for tool in pasbuild python3 lazbuild; do
+for tool in pasbuild python3; do
   if ! command -v "${tool}" >/dev/null 2>&1; then
     echo "error: required tool not found: ${tool}" >&2
     exit 1
   fi
 done
 
-echo "==> Checking resolved build configuration"
-resolve_output="$(pasbuild resolve -p pic)"
-if ! grep -q -- '-Cg' <<<"${resolve_output}"; then
-  echo "error: the pic profile did not add -Cg to the compiler command" >&2
-  exit 1
-fi
-
 echo "==> Repository consistency checks"
 python3 scripts/check-repo.py
 
 echo "==> Clean build and test suite"
-pasbuild clean
+./build.sh clean
 if [ -z "${DISPLAY:-}" ] && command -v xvfb-run >/dev/null 2>&1; then
-  xvfb-run -a pasbuild test -p pic
+  xvfb-run -a ./build.sh test
 else
-  pasbuild test -p pic
+  ./build.sh test
 fi
 
 echo "==> Installing units to the local Pasbuild repository"
-pasbuild install -p pic
-
-echo "==> Building the Lazarus package"
-lazbuild src/main/pascal/florialib.lpk
+./build.sh install
 
 echo "==> All checks passed"

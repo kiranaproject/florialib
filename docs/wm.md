@@ -2,7 +2,7 @@
 
 ## 1. Overview & Architecture
 
-`Floria.XCB.WM` is a high-level, Object Pascal window management framework built on top of `Floria.XCB`, `Floria.XCB.EWMH`, and `Floria.XCB.ICCCM`. 
+`Floria.XCB.WM` is a high-level, Object Pascal window management framework built on top of `xcb`, `xcb_ewmh`, and `xcb_icccm` (from `bindings/`). 
 
 The architecture is designed with a clear separation of concerns to serve two complementary roles in a desktop environment:
 1. **Window Manager (`Floria.XCB.WM`)**: Takes ownership of the root window via `SubstructureRedirect`, reparents client windows into decorated frames, manages stacking and focus, coordinates virtual desktops, and publishes EWMH state.
@@ -15,8 +15,8 @@ The architecture is designed with a clear separation of concerns to serve two co
                                          │ libxcb
                                          ▼
                          ┌─────────────────────────────────┐
-                         │     Floria.XCB & Extensions     │
-                         │    (ICCCM, EWMH, RandR, etc.)   │
+                         │    xcb & Extensions (bindings)  │
+                         │    (icccm, ewmh, randr, etc.)   │
                          └───────┬─────────────────┬───────┘
                                  │                 │
             ┌────────────────────┴───┐         ┌───┴────────────────────┐

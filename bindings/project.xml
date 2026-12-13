@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project>
+  <name>floria-bindings</name>
+  <author>Dio Affriza</author>
+  <license>MPL 2.0</license>
+
+  <!-- Machine-generated and C-header binding units (see tools/bindgen/README.md).
+       Kept separate from first-party Floria.* library modules. -->
+
+  <build>
+    <packaging>library</packaging>
+    <outputDirectory>target</outputDirectory>
+  </build>
+
+  <test>
+    <testSource>TestRunner.pas</testSource>
+  </test>
+
+  <profiles>
+    <profile>
+      <id>pic</id>
+      <compilerOptions>
+      </compilerOptions>
+    </profile>
+  </profiles>
+</project>

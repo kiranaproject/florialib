@@ -10,21 +10,21 @@ Designed specifically to avoid the thread-safety issues, synchronous round-trips
 
 | Unit | Underlying Library | Purpose |
 |---|---|---|
-| [`Floria.XCB`](../floria-xcb/src/main/pascal/floria.xcb.pas) | `libxcb` | Core X11 protocol: connections, windows, drawables, GC, atoms, event loop, errors. |
-| [`Floria.XCB.ICCCM`](../floria-xcb/src/main/pascal/floria.xcb.icccm.pas) | `libxcb-icccm` | Standard ICCCM 2.0 protocols (`WM_NAME`, `WM_HINTS`, `WM_NORMAL_HINTS`, `WM_PROTOCOLS`, `WM_DELETE_WINDOW`). |
-| [`Floria.XCB.EWMH`](../floria-xcb/src/main/pascal/floria.xcb.ewmh.pas) | `libxcb-ewmh` | Extended Window Manager Hints (`_NET_SUPPORTED`, `_NET_CLIENT_LIST`, `_NET_ACTIVE_WINDOW`, window types/states/struts). |
-| [`Floria.XCB.RandR`](../floria-xcb/src/main/pascal/floria.xcb.randr.pas) | `libxcb-randr` | Multi-monitor display management: screen resources, CRTCs, outputs, resolutions, refresh rates. |
-| [`Floria.XCB.Render`](../floria-xcb/src/main/pascal/floria.xcb.render.pas) | `libxcb-render` | Hardware-accelerated 2D compositing, alpha blending, picture formats, transforms, and glyph sets. |
-| [`Floria.XCB.SHM`](../floria-xcb/src/main/pascal/floria.xcb.shm.pas) | `libxcb-shm` | Shared memory extension for ultra-fast software framebuffers and CPU-side blitting. |
-| [`Floria.XCB.Shape`](../floria-xcb/src/main/pascal/floria.xcb.shape.pas) | `libxcb-shape` | Non-rectangular window masks (rounded corners, shaped titlebars, custom shadows). |
-| [`Floria.XCB.XFixes`](../floria-xcb/src/main/pascal/floria.xcb.xfixes.pas) | `libxcb-xfixes` | Modern X11 fixes: invisible cursor, cursor tracking, server-side region manipulation. |
-| [`Floria.XCB.Composite`](../floria-xcb/src/main/pascal/floria.xcb.composite.pas) | `libxcb-composite` | Composite extension: redirect windows to offscreen pixmaps for compositing. |
-| [`Floria.XCB.Damage`](../floria-xcb/src/main/pascal/floria.xcb.damage.pas) | `libxcb-damage` | Damage tracking for repaint regions and compositor invalidation. |
-| [`Floria.XCB.WM`](../floria-xcb/src/main/pascal/floria.xcb.wm.pas) | `libxcb`, ICCCM, EWMH, RandR | Reparenting window manager, workspaces, struts, monitor topology, and client lifecycle. |
-| [`Floria.XCB.WM.Compositor`](../floria-xcb/src/main/pascal/floria.xcb.wm.compositor.pas) | `libxcb-composite`, `libxcb-damage` | Compositor integration for the window manager. |
-| [`Floria.XCB.Cursor`](../floria-xcb/src/main/pascal/floria.xcb.cursor.pas) | `libxcb-cursor` | Themeable cursor context and shape loading from standard X11 cursor themes. |
-| [`Floria.XCB.KeySyms`](../floria-xcb/src/main/pascal/floria.xcb.keysyms.pas) | `libxcb-keysyms` | Translation between hardware keycodes and X11 KeySyms. |
-| [`Floria.XCB.KeySymDefs`](../floria-xcb/src/main/pascal/floria.xcb.keysymdefs.pas) | Header Constants | Comprehensive catalog of X11 KeySym constants (Latin, function keys, keypad, multimedia). |
+| [`xcb`](../bindings/src/main/pascal/xcb.pas) | `libxcb` | Core X11 protocol: connections, windows, drawables, GC, atoms, event loop, errors. |
+| [`xcb_icccm`](../bindings/src/main/pascal/xcb_icccm.pas) | `libxcb-icccm` | Standard ICCCM 2.0 protocols (`WM_NAME`, `WM_HINTS`, `WM_NORMAL_HINTS`, `WM_PROTOCOLS`, `WM_DELETE_WINDOW`). |
+| [`xcb_ewmh`](../bindings/src/main/pascal/xcb_ewmh.pas) | `libxcb-ewmh` | Extended Window Manager Hints (`_NET_SUPPORTED`, `_NET_CLIENT_LIST`, `_NET_ACTIVE_WINDOW`, window types/states/struts). |
+| [`xcb_randr`](../bindings/src/main/pascal/xcb_randr.pas) | `libxcb-randr` | Multi-monitor display management: screen resources, CRTCs, outputs, resolutions, refresh rates. |
+| [`xcb_render`](../bindings/src/main/pascal/xcb_render.pas) | `libxcb-render` | 2D compositing, alpha blending, picture formats, transforms, and glyph sets. |
+| [`xcb_shm`](../bindings/src/main/pascal/xcb_shm.pas) | `libxcb-shm` | Shared memory extension for software framebuffers and CPU-side blitting. |
+| [`xcb_shape`](../bindings/src/main/pascal/xcb_shape.pas) | `libxcb-shape` | Non-rectangular window masks (rounded corners, shaped titlebars, custom shadows). |
+| [`xcb_xfixes`](../bindings/src/main/pascal/xcb_xfixes.pas) | `libxcb-xfixes` | X11 fixes: invisible cursor, cursor tracking, server-side region manipulation. |
+| [`xcb_composite`](../bindings/src/main/pascal/xcb_composite.pas) | `libxcb-composite` | Composite extension: redirect windows to offscreen pixmaps for compositing. |
+| [`xcb_damage`](../bindings/src/main/pascal/xcb_damage.pas) | `libxcb-damage` | Damage tracking for repaint regions and compositor invalidation. |
+| [`Floria.XCB.WM`](../xcb/src/main/pascal/floria.xcb.wm.pas) | `libxcb`, ICCCM, EWMH, RandR | Reparenting window manager, workspaces, struts, monitor topology, and client lifecycle. |
+| [`Floria.XCB.WM.Compositor`](../xcb/src/main/pascal/floria.xcb.wm.compositor.pas) | `libxcb-composite`, `libxcb-damage` | Compositor integration for the window manager. |
+| [`xcb_cursor`](../bindings/src/main/pascal/xcb_cursor.pas) | `libxcb-cursor` | Themeable cursor context and shape loading from standard X11 cursor themes. |
+| [`xcb_keysyms`](../bindings/src/main/pascal/xcb_keysyms.pas) | `libxcb-keysyms` | Translation between hardware keycodes and X11 KeySyms. |
+| [`x11_keysymdef`](../bindings/src/main/pascal/x11_keysymdef.pas) | Header Constants | Catalog of X11 KeySym constants (Latin, function keys, keypad, multimedia). |
 
 Native libraries required by this subsystem: `libxcb`, `libxcb-icccm`, `libxcb-ewmh`, `libxcb-randr`, `libxcb-render`, `libxcb-shm`, `libxcb-shape`, `libxcb-xfixes`, `libxcb-composite`, `libxcb-damage`, `libxcb-cursor`, `libxcb-keysyms`, and `libxcb-xinerama`. Xinerama queries used as a legacy multi-head fallback are declared inline in `floria.xcb.wm.pas`; add `libxcb-xinerama` to the build environment if that fallback is used.
 
@@ -35,7 +35,7 @@ Native libraries required by this subsystem: `libxcb`, `libxcb-icccm`, `libxcb-e
 Connecting to the display server is asynchronous and non-blocking in XCB:
 
 ```pascal
-uses Floria.XCB;
+uses xcb;
 
 var
   Conn       : Pxcb_connection_t;
@@ -113,12 +113,12 @@ begin
 end;
 ```
 
-### Initializing EWMH (`Floria.XCB.EWMH`)
+### Initializing EWMH (`xcb_ewmh`)
 
 Modern desktop environments require Extended Window Manager Hints so pagers, taskbars, and client apps know what features the WM supports:
 
 ```pascal
-uses Floria.XCB, Floria.XCB.EWMH;
+uses xcb, xcb_ewmh;
 
 var
   Ewmh: xcb_ewmh_connection_t;
@@ -138,10 +138,10 @@ end;
 
 ### Graceful Client Exit (`WM_DELETE_WINDOW`)
 
-Using `Floria.XCB.ICCCM`, window managers can request clients to close gracefully instead of forcibly destroying their connection:
+Using `xcb_icccm`, window managers can request clients to close gracefully instead of forcibly destroying their connection:
 
 ```pascal
-uses Floria.XCB, Floria.XCB.ICCCM;
+uses xcb, xcb_icccm;
 
 procedure SendDeleteWindow(AConn: Pxcb_connection_t; AWindow: xcb_window_t;
   AWMProtocols, AWMDeleteWin: xcb_atom_t);
@@ -163,12 +163,12 @@ end;
 
 ---
 
-## 3. Multi-Monitor Detection (`Floria.XCB.RandR`)
+## 3. Multi-Monitor Detection (`xcb_randr`)
 
-Using `Floria.XCB.RandR`, applications query physical display monitors, geometries, and output layouts:
+Using `xcb_randr`, applications query physical display monitors, geometries, and output layouts:
 
 ```pascal
-uses Floria.XCB, Floria.XCB.RandR;
+uses xcb, xcb_randr;
 
 var
   Cookie   : xcb_randr_get_screen_resources_current_cookie_t;
@@ -193,12 +193,12 @@ end;
 
 ---
 
-## 4. Hardware-Accelerated 2D Rendering (`Floria.XCB.Render`)
+## 4. Hardware-Accelerated 2D Rendering (`xcb_render`)
 
-The XRender extension provides GPU-accelerated compositing and alpha blending directly on the X server:
+The XRender extension provides server-side compositing and alpha blending:
 
 ```pascal
-uses Floria.XCB, Floria.XCB.Render;
+uses xcb, xcb_render;
 
 var
   PictFormat: xcb_render_pictformat_t;
@@ -231,12 +231,12 @@ end;
 
 ---
 
-## 5. Keyboard Handling (`Floria.XCB.KeySyms`, `Floria.XCB.KeySymDefs`)
+## 5. Keyboard Handling (`xcb_keysyms`, `x11_keysymdef`)
 
 Translates raw hardware keycodes into symbolic keys:
 
 ```pascal
-uses Floria.XCB, Floria.XCB.KeySyms, Floria.XCB.KeySymDefs;
+uses xcb, xcb_keysyms, x11_keysymdef;
 
 var
   KeySymbols: Pxcb_key_symbols_t;
