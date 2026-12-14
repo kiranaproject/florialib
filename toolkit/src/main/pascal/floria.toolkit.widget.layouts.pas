@@ -490,17 +490,27 @@ end;
 
 function TFtFlexBox.AddSpacer(AGrow: Float64): TFtSpacer;
 begin
-  Result := TFtSpacer.Create(Self);
-  Result.FlexGrow := AGrow;
-  UpdateLayout();
+  BeginLayoutUpdate();
+  try
+    Result := TFtSpacer.Create(Self);
+    Result.FlexGrow := AGrow;
+    MarkLayoutDirty();
+  finally
+    EndLayoutUpdate();
+  end;
 end;
 
 function TFtFlexBox.AddSplitter(ASize: Float64): TFtSplitter;
 begin
-  Result := TFtSplitter.Create(Self);
-  Result.SplitterSize := ASize;
-  Result.FlexBasis := ASize;
-  UpdateLayout();
+  BeginLayoutUpdate();
+  try
+    Result := TFtSplitter.Create(Self);
+    Result.SplitterSize := ASize;
+    Result.FlexBasis := ASize;
+    MarkLayoutDirty();
+  finally
+    EndLayoutUpdate();
+  end;
 end;
 
 type
@@ -539,6 +549,11 @@ var
   lineRem, lineActualMain, lineGapTotal: Float64;
   totalLinesCross, curLineCrossPos, lineCrossBase: Float64;
 begin
+  if FLayoutUpdateDepth > 0 then
+  begin
+    FLayoutDirty := True;
+    Exit;
+  end;
   if not Assigned(Children) or (Children.Count = 0) then Exit;
   if (Width <= 0) or (Height <= 0) then Exit;
 
@@ -1528,6 +1543,11 @@ var
   st, chSt: TFtWidgetStyle;
   w, h: Float64;
 begin
+  if FLayoutUpdateDepth > 0 then
+  begin
+    FLayoutDirty := True;
+    Exit;
+  end;
   if not Assigned(Children) or (Children.Count = 0) then Exit;
   if (Width <= 0) or (Height <= 0) then Exit;
 
@@ -1722,7 +1742,8 @@ begin
     cellH := Max(0.0, cellH - (child.MarginTop + child.MarginBottom));
 
     child.SetBounds(Round(cellX), Round(cellY), Round(cellW), Round(cellH));
-    child.UpdateLayout();
+    if not ((child is TFtFlexBox) or (child is TFtGrid)) then
+      child.UpdateLayout();
     child.Invalidate();
   end;
 end;
@@ -1754,63 +1775,73 @@ end;
 
 function TFtFormGrid.AddRow(const ALabel: string; AControl: TFtWidget): TFtLabel;
 begin
-  Result := TFtLabel.Create(Self);
-  Result.GridColumn := 0;
-  Result.GridRow := FCurrentRow;
-  Result.GridColSpan := 1;
-  Result.GridRowSpan := 1;
-  Result.AlignSelf := FLabelAlignment;
-  Result.Text := ALabel;
+  BeginLayoutUpdate();
+  try
+    Result := TFtLabel.Create(Self);
+    Result.GridColumn := 0;
+    Result.GridRow := FCurrentRow;
+    Result.GridColSpan := 1;
+    Result.GridRowSpan := 1;
+    Result.AlignSelf := FLabelAlignment;
+    Result.Text := ALabel;
 
-  if Assigned(AControl) then
-  begin
-    AControl.GridColumn := 1;
-    AControl.GridRow := FCurrentRow;
-    AControl.GridColSpan := 1;
-    AControl.GridRowSpan := 1;
-    if AControl.Parent <> Self then
+    if Assigned(AControl) then
     begin
-      AControl.Parent := Self;
-      Self.Children.Add(AControl);
+      AControl.GridColumn := 1;
+      AControl.GridRow := FCurrentRow;
+      AControl.GridColSpan := 1;
+      AControl.GridRowSpan := 1;
+      if AControl.Parent <> Self then
+      begin
+        AControl.Parent := Self;
+        Self.Children.Add(AControl);
+      end;
     end;
-  end;
 
-  Inc(FCurrentRow);
-  EnsureRowCount(FCurrentRow);
-  UpdateLayout();
+    Inc(FCurrentRow);
+    EnsureRowCount(FCurrentRow);
+    MarkLayoutDirty();
+  finally
+    EndLayoutUpdate();
+  end;
 end;
 
 procedure TFtFormGrid.AddRowWidgets(ALabelWidget, AControlWidget: TFtWidget);
 begin
-  if Assigned(ALabelWidget) then
-  begin
-    ALabelWidget.GridColumn := 0;
-    ALabelWidget.GridRow := FCurrentRow;
-    ALabelWidget.GridColSpan := 1;
-    ALabelWidget.GridRowSpan := 1;
-    if ALabelWidget.Parent <> Self then
+  BeginLayoutUpdate();
+  try
+    if Assigned(ALabelWidget) then
     begin
-      ALabelWidget.Parent := Self;
-      Self.Children.Add(ALabelWidget);
+      ALabelWidget.GridColumn := 0;
+      ALabelWidget.GridRow := FCurrentRow;
+      ALabelWidget.GridColSpan := 1;
+      ALabelWidget.GridRowSpan := 1;
+      if ALabelWidget.Parent <> Self then
+      begin
+        ALabelWidget.Parent := Self;
+        Self.Children.Add(ALabelWidget);
+      end;
     end;
-  end;
 
-  if Assigned(AControlWidget) then
-  begin
-    AControlWidget.GridColumn := 1;
-    AControlWidget.GridRow := FCurrentRow;
-    AControlWidget.GridColSpan := 1;
-    AControlWidget.GridRowSpan := 1;
-    if AControlWidget.Parent <> Self then
+    if Assigned(AControlWidget) then
     begin
-      AControlWidget.Parent := Self;
-      Self.Children.Add(AControlWidget);
+      AControlWidget.GridColumn := 1;
+      AControlWidget.GridRow := FCurrentRow;
+      AControlWidget.GridColSpan := 1;
+      AControlWidget.GridRowSpan := 1;
+      if AControlWidget.Parent <> Self then
+      begin
+        AControlWidget.Parent := Self;
+        Self.Children.Add(AControlWidget);
+      end;
     end;
-  end;
 
-  Inc(FCurrentRow);
-  EnsureRowCount(FCurrentRow);
-  UpdateLayout();
+    Inc(FCurrentRow);
+    EnsureRowCount(FCurrentRow);
+    MarkLayoutDirty();
+  finally
+    EndLayoutUpdate();
+  end;
 end;
 
 procedure TFtFormGrid.AddSpanned(AWidget: TFtWidget);

@@ -50,6 +50,8 @@ type
     FStride                : Int32;
     FRasterBuf             : TFloriaRasterBuffer;
     FRasterizer            : TFloriaScanlineRasterizer;
+    FScratchPath           : TFloriaRasterPath;
+    FScratchStrokePath     : TFloriaRasterPath;
     FClipStack             : array[0..63] of TFtClipRect;
     FClipStackCount        : Int32;
     FRoundedClipStack      : array[0..31] of TCpuRoundedClip;
@@ -57,6 +59,7 @@ type
     FAlphaStack            : array[0..63] of Float64;
     FAlphaStackCount       : Int32;
 
+    procedure EnsureScratchPaths(); inline;
     procedure SyncClipBox();
     procedure ActiveClipInclusive(out X1, Y1, X2, Y2: Int32);
     function MakeColor(R, G, B, A: Float64): TBgraPixel; inline;
@@ -147,6 +150,8 @@ begin
   if AWidth > 0 then FStride := AWidth * 4 else FStride := 0;
   FRasterBuf.Attach(FBuffer, FWidth, FHeight, FStride);
   FRasterizer := TFloriaScanlineRasterizer.Create();
+  FScratchPath := nil;
+  FScratchStrokePath := nil;
   FClipStackCount := 0;
   FRoundedClipStackCount := 0;
   FAlphaStackCount := 0;
@@ -166,8 +171,18 @@ end;
 destructor TFloriaCanvasCPU.Destroy();
 begin
   ResetAllClipping();
+  FScratchStrokePath := nil;
+  FScratchPath := nil;
   FRasterizer := nil;
   inherited Destroy();
+end;
+
+procedure TFloriaCanvasCPU.EnsureScratchPaths();
+begin
+  if FScratchPath = nil then
+    FScratchPath := TFloriaRasterPath.Create();
+  if FScratchStrokePath = nil then
+    FScratchStrokePath := TFloriaRasterPath.Create();
 end;
 
 procedure TFloriaCanvasCPU.ActiveClipInclusive(out X1, Y1, X2, Y2: Int32);
@@ -529,64 +544,83 @@ end;
 
 procedure TFloriaCanvasCPU.Clear(R, G, B: Float64);
 var
-  Pix: TBgraPixel;
-  Row: PBgraPixel;
-  Y, X: Int32;
+  SrcPix: TBgraPixel;
+  Pix: TBlendPixel;
+  Row: PBlendPixel;
+  Y: Int32;
 begin
   if not FRasterBuf.IsValid() then Exit;
-  Pix := MakeColor(R, G, B, 1.0);
+  SrcPix := MakeColor(R, G, B, 1.0);
+  Pix.R := SrcPix.R; Pix.G := SrcPix.G; Pix.B := SrcPix.B; Pix.A := SrcPix.A;
   for Y := 0 to FHeight - 1 do
   begin
-    Row := PBgraPixel(FRasterBuf.Scanline(Y));
-    for X := 0 to FWidth - 1 do
-      (Row + X)^ := Pix;
+    Row := PBlendPixel(FRasterBuf.Scanline(Y));
+    FloriaBlendFill(Row, FWidth, Pix, fbmSrc, 255);
   end;
 end;
 
 procedure TFloriaCanvasCPU.DrawRect(X, Y, W, H: Int32; R, G, B: Float64; A: Float64 = 1.0);
 var
   EffA: Float64;
+  CX1, CY1, CX2, CY2, RX1, RY1, RX2, RY2, SpanLen, RowY: Int32;
+  SrcPix: TBgraPixel;
+  Pix: TBlendPixel;
+  DstRow: PBlendPixel;
 begin
   EffA := A * FCurrentAlpha;
   if (W <= 0) or (H <= 0) or (EffA <= 0.0) or not FRasterBuf.IsValid() then Exit;
-  FRasterizer.Reset();
-  FRasterizer.FillRule := frNonZero;
-  FRasterizer.MoveToD(X, Y);
-  FRasterizer.LineToD(X + W, Y);
-  FRasterizer.LineToD(X + W, Y + H);
-  FRasterizer.LineToD(X, Y + H);
-  FRasterizer.ClosePolygon();
-  FRasterizer.RenderSolid(FRasterBuf, MakeColor(R, G, B, EffA), FBlendMode);
+
+  ActiveClipInclusive(CX1, CY1, CX2, CY2);
+  RX1 := Max(X, CX1);
+  RY1 := Max(Y, CY1);
+  RX2 := Min(X + W - 1, CX2);
+  RY2 := Min(Y + H - 1, CY2);
+  if (RX1 > RX2) or (RY1 > RY2) then Exit;
+
+  SrcPix := MakeColor(R, G, B, EffA);
+  if SrcPix.A = 0 then Exit;
+  Pix.A := SrcPix.A;
+  Pix.R := Byte((Int32(SrcPix.R) * Int32(SrcPix.A) + 127) div 255);
+  Pix.G := Byte((Int32(SrcPix.G) * Int32(SrcPix.A) + 127) div 255);
+  Pix.B := Byte((Int32(SrcPix.B) * Int32(SrcPix.A) + 127) div 255);
+
+  SpanLen := RX2 - RX1 + 1;
+  for RowY := RY1 to RY2 do
+  begin
+    DstRow := PBlendPixel(PByte(FBuffer) + (Int(RowY) * Int(FStride) + RX1 * 4));
+    FloriaBlendFill(DstRow, SpanLen, Pix, FBlendMode, 255);
+  end;
 end;
 
 procedure TFloriaCanvasCPU.DrawRoundedRect(X, Y, W, H: Float64; Radius: Float64; R, G, B: Float64; A: Float64 = 1.0);
 var
   EffA: Float64;
-  P: TFloriaRasterPath;
+  BX, BY: Int32;
 begin
   if (W <= 0.0) or (H <= 0.0) or not FRasterBuf.IsValid() then Exit;
   EffA := A * FCurrentAlpha;
   if EffA <= 0.0 then Exit;
 
-  P := TFloriaRasterPath.Create();
-  try
-    if Radius <= 0.5 then
-      P.AddRect(X, Y, W, H)
-    else
-      P.AddRoundedRect(X, Y, W, H, Radius);
-    FRasterizer.Reset();
-    FRasterizer.FillRule := frNonZero;
-    P.FeedToRasterizer(FRasterizer);
-    FRasterizer.RenderSolid(FRasterBuf, MakeColor(R, G, B, EffA), FBlendMode);
-  finally
-    P := nil;
-  end;
+  BX := Floor(X) - 1;
+  BY := Floor(Y) - 1;
+  if not IntersectsClip(BX, BY, Ceil(X + W) - BX + 1, Ceil(Y + H) - BY + 1) then Exit;
+
+  EnsureScratchPaths();
+  FScratchPath.Clear();
+  if Radius <= 0.5 then
+    FScratchPath.AddRect(X, Y, W, H)
+  else
+    FScratchPath.AddRoundedRect(X, Y, W, H, Radius);
+  FRasterizer.Reset();
+  FRasterizer.FillRule := frNonZero;
+  FScratchPath.FeedToRasterizer(FRasterizer);
+  FRasterizer.RenderSolid(FRasterBuf, MakeColor(R, G, B, EffA), FBlendMode);
 end;
 
 procedure TFloriaCanvasCPU.DrawRoundedRectOutline(X, Y, W, H: Float64; Radius: Float64; BorderWidth: Float64; R, G, B: Float64; A: Float64 = 1.0);
 var
   EffA, HalfW: Float64;
-  Src, Stroked: TFloriaRasterPath;
+  BX, BY, Pad: Int32;
 begin
   if (W <= 0.0) or (H <= 0.0) or (BorderWidth <= 0.0) or not FRasterBuf.IsValid() then Exit;
   EffA := A * FCurrentAlpha;
@@ -601,51 +635,52 @@ begin
     Exit;
   end;
 
+  Pad := Ceil(BorderWidth) + 1;
+  BX := Floor(X) - Pad;
+  BY := Floor(Y) - Pad;
+  if not IntersectsClip(BX, BY, Ceil(X + W) + Pad - BX, Ceil(Y + H) + Pad - BY) then Exit;
+
   HalfW := BorderWidth * 0.5;
-  Src := TFloriaRasterPath.Create();
-  Stroked := TFloriaRasterPath.Create();
-  try
-    Src.AddRoundedRect(X + HalfW, Y + HalfW, W - BorderWidth, H - BorderWidth, Radius);
-    FloriaBuildStrokePath(Src, Stroked, BorderWidth, fscButt, fsjMiter, 4.0);
-    FRasterizer.Reset();
-    FRasterizer.FillRule := frNonZero;
-    Stroked.FeedToRasterizer(FRasterizer);
-    FRasterizer.RenderSolid(FRasterBuf, MakeColor(R, G, B, EffA), FBlendMode);
-  finally
-    Stroked := nil;
-    Src := nil;
-  end;
+  EnsureScratchPaths();
+  FScratchPath.Clear();
+  FScratchStrokePath.Clear();
+  FScratchPath.AddRoundedRect(X + HalfW, Y + HalfW, W - BorderWidth, H - BorderWidth, Radius);
+  FloriaBuildStrokePath(FScratchPath, FScratchStrokePath, BorderWidth, fscButt, fsjMiter, 4.0);
+  FRasterizer.Reset();
+  FRasterizer.FillRule := frNonZero;
+  FScratchStrokePath.FeedToRasterizer(FRasterizer);
+  FRasterizer.RenderSolid(FRasterBuf, MakeColor(R, G, B, EffA), FBlendMode);
 end;
 
 procedure TFloriaCanvasCPU.DrawShadow(X, Y, W, H: Float64; Radius: Float64; OffsetX, OffsetY: Float64; BlurRadius: Float64; ShadowR, ShadowG, ShadowB, ShadowOpacity: Float64);
 var
-  Steps, I: Int32;
+  Steps, I, BX, BY, Pad: Int32;
   StepAlpha, EffOpacity, Expand, CurR: Float64;
-  P: TFloriaRasterPath;
 begin
   EffOpacity := ShadowOpacity * FCurrentAlpha;
   if (W <= 0.0) or (H <= 0.0) or (BlurRadius <= 0.0) or (EffOpacity <= 0.0) or not FRasterBuf.IsValid() then Exit;
 
-  Steps := EnsureRange(Round(BlurRadius), 1, 8);
-  P := TFloriaRasterPath.Create();
-  try
-    for I := Steps downto 1 do
-    begin
-      Expand := I * (BlurRadius / Steps);
-      CurR := Radius + (Expand * 0.5);
-      StepAlpha := (EffOpacity / Steps) * (1.0 - (I - 1) / (Steps + 1));
-      if StepAlpha <= 0.0 then Continue;
+  Pad := Ceil(BlurRadius) + 2;
+  BX := Floor(X + OffsetX) - Pad;
+  BY := Floor(Y + OffsetY) - Pad;
+  if not IntersectsClip(BX, BY, Ceil(X + OffsetX + W) + Pad - BX, Ceil(Y + OffsetY + H) + Pad - BY) then Exit;
 
-      P.Clear();
-      P.AddRoundedRect(X + OffsetX - Expand * 0.5, Y + OffsetY - Expand * 0.5,
-                       W + Expand, H + Expand, CurR);
-      FRasterizer.Reset();
-      FRasterizer.FillRule := frNonZero;
-      P.FeedToRasterizer(FRasterizer);
-      FRasterizer.RenderSolid(FRasterBuf, MakeColor(ShadowR, ShadowG, ShadowB, StepAlpha), FBlendMode);
-    end;
-  finally
-    P := nil;
+  Steps := EnsureRange(Round(BlurRadius), 1, 8);
+  EnsureScratchPaths();
+  for I := Steps downto 1 do
+  begin
+    Expand := I * (BlurRadius / Steps);
+    CurR := Radius + (Expand * 0.5);
+    StepAlpha := (EffOpacity / Steps) * (1.0 - (I - 1) / (Steps + 1));
+    if StepAlpha <= 0.0 then Continue;
+
+    FScratchPath.Clear();
+    FScratchPath.AddRoundedRect(X + OffsetX - Expand * 0.5, Y + OffsetY - Expand * 0.5,
+                     W + Expand, H + Expand, CurR);
+    FRasterizer.Reset();
+    FRasterizer.FillRule := frNonZero;
+    FScratchPath.FeedToRasterizer(FRasterizer);
+    FRasterizer.RenderSolid(FRasterBuf, MakeColor(ShadowR, ShadowG, ShadowB, StepAlpha), FBlendMode);
   end;
 end;
 
@@ -663,49 +698,41 @@ end;
 procedure TFloriaCanvasCPU.DrawCheckMark(CX, CY: Float64; R, G, B: Float64; A: Float64 = 1.0);
 var
   EffA: Float64;
-  Src, Stroked: TFloriaRasterPath;
 begin
   EffA := A * FCurrentAlpha;
   if (EffA <= 0.0) or not FRasterBuf.IsValid() then Exit;
-  Src := TFloriaRasterPath.Create();
-  Stroked := TFloriaRasterPath.Create();
-  try
-    Src.MoveTo(CX - 4.5, CY);
-    Src.LineTo(CX - 1.5, CY + 3.2);
-    Src.LineTo(CX + 4.5, CY - 3.8);
-    FloriaBuildStrokePath(Src, Stroked, 1.8, fscRound, fsjRound, 4.0);
-    FRasterizer.Reset();
-    FRasterizer.FillRule := frNonZero;
-    Stroked.FeedToRasterizer(FRasterizer);
-    FRasterizer.RenderSolid(FRasterBuf, MakeColor(R, G, B, EffA), FBlendMode);
-  finally
-    Stroked := nil;
-    Src := nil;
-  end;
+  if not IntersectsClip(Floor(CX - 7.0), Floor(CY - 7.0), 15, 15) then Exit;
+  EnsureScratchPaths();
+  FScratchPath.Clear();
+  FScratchStrokePath.Clear();
+  FScratchPath.MoveTo(CX - 4.5, CY);
+  FScratchPath.LineTo(CX - 1.5, CY + 3.2);
+  FScratchPath.LineTo(CX + 4.5, CY - 3.8);
+  FloriaBuildStrokePath(FScratchPath, FScratchStrokePath, 1.8, fscRound, fsjRound, 4.0);
+  FRasterizer.Reset();
+  FRasterizer.FillRule := frNonZero;
+  FScratchStrokePath.FeedToRasterizer(FRasterizer);
+  FRasterizer.RenderSolid(FRasterBuf, MakeColor(R, G, B, EffA), FBlendMode);
 end;
 
 procedure TFloriaCanvasCPU.DrawSubMenuArrow(CX, CY: Float64; R, G, B: Float64; A: Float64 = 1.0);
 var
   EffA: Float64;
-  Src, Stroked: TFloriaRasterPath;
 begin
   EffA := A * FCurrentAlpha;
   if (EffA <= 0.0) or not FRasterBuf.IsValid() then Exit;
-  Src := TFloriaRasterPath.Create();
-  Stroked := TFloriaRasterPath.Create();
-  try
-    Src.MoveTo(CX - 1.8, CY - 3.5);
-    Src.LineTo(CX + 1.8, CY);
-    Src.LineTo(CX - 1.8, CY + 3.5);
-    FloriaBuildStrokePath(Src, Stroked, 1.3, fscRound, fsjRound, 4.0);
-    FRasterizer.Reset();
-    FRasterizer.FillRule := frNonZero;
-    Stroked.FeedToRasterizer(FRasterizer);
-    FRasterizer.RenderSolid(FRasterBuf, MakeColor(R, G, B, EffA), FBlendMode);
-  finally
-    Stroked := nil;
-    Src := nil;
-  end;
+  if not IntersectsClip(Floor(CX - 5.0), Floor(CY - 6.0), 11, 13) then Exit;
+  EnsureScratchPaths();
+  FScratchPath.Clear();
+  FScratchStrokePath.Clear();
+  FScratchPath.MoveTo(CX - 1.8, CY - 3.5);
+  FScratchPath.LineTo(CX + 1.8, CY);
+  FScratchPath.LineTo(CX - 1.8, CY + 3.5);
+  FloriaBuildStrokePath(FScratchPath, FScratchStrokePath, 1.3, fscRound, fsjRound, 4.0);
+  FRasterizer.Reset();
+  FRasterizer.FillRule := frNonZero;
+  FScratchStrokePath.FeedToRasterizer(FRasterizer);
+  FRasterizer.RenderSolid(FRasterBuf, MakeColor(R, G, B, EffA), FBlendMode);
 end;
 
 procedure TFloriaCanvasCPU.DrawCircle(CX, CY, Radius: Float64; R, G, B: Float64; A: Float64 = 1.0);
@@ -720,25 +747,26 @@ end;
 
 procedure TFloriaCanvasCPU.DrawLine(X1, Y1, X2, Y2, LineWidth: Float64; R, G, B: Float64; A: Float64 = 1.0);
 var
-  EffA: Float64;
-  Src, Stroked: TFloriaRasterPath;
+  EffA, Pad: Float64;
+  BX, BY: Int32;
 begin
   EffA := A * FCurrentAlpha;
   if (EffA <= 0.0) or (LineWidth <= 0.0) or not FRasterBuf.IsValid() then Exit;
-  Src := TFloriaRasterPath.Create();
-  Stroked := TFloriaRasterPath.Create();
-  try
-    Src.MoveTo(X1, Y1);
-    Src.LineTo(X2, Y2);
-    FloriaBuildStrokePath(Src, Stroked, LineWidth, fscRound, fsjRound, 4.0);
-    FRasterizer.Reset();
-    FRasterizer.FillRule := frNonZero;
-    Stroked.FeedToRasterizer(FRasterizer);
-    FRasterizer.RenderSolid(FRasterBuf, MakeColor(R, G, B, EffA), FBlendMode);
-  finally
-    Stroked := nil;
-    Src := nil;
-  end;
+  Pad := LineWidth + 1.0;
+  BX := Floor(Min(X1, X2) - Pad);
+  BY := Floor(Min(Y1, Y2) - Pad);
+  if not IntersectsClip(BX, BY, Ceil(Max(X1, X2) + Pad) - BX, Ceil(Max(Y1, Y2) + Pad) - BY) then Exit;
+
+  EnsureScratchPaths();
+  FScratchPath.Clear();
+  FScratchStrokePath.Clear();
+  FScratchPath.MoveTo(X1, Y1);
+  FScratchPath.LineTo(X2, Y2);
+  FloriaBuildStrokePath(FScratchPath, FScratchStrokePath, LineWidth, fscRound, fsjRound, 4.0);
+  FRasterizer.Reset();
+  FRasterizer.FillRule := frNonZero;
+  FScratchStrokePath.FeedToRasterizer(FRasterizer);
+  FRasterizer.RenderSolid(FRasterBuf, MakeColor(R, G, B, EffA), FBlendMode);
 end;
 
 procedure TFloriaCanvasCPU.DrawTextStrokeFallback(X, Y: Float64; const AText: string;
@@ -746,7 +774,6 @@ procedure TFloriaCanvasCPU.DrawTextStrokeFallback(X, Y: Float64; const AText: st
 var
   I: Int32;
   CW, CH, CurX, TopY: Float64;
-  Src, Stroked: TFloriaRasterPath;
 begin
   // Minimal rectangle-frame stroke fallback when FreeType font face is unloaded
   if (AText = '') or (FCurrentAlpha <= 0.0) or not FRasterBuf.IsValid() then Exit;
@@ -755,28 +782,24 @@ begin
   CurX := X;
   TopY := Y - CH * 0.8;
 
-  Src := TFloriaRasterPath.Create();
-  Stroked := TFloriaRasterPath.Create();
-  try
-    for I := 0 to Length(AText) - 1 do
+  EnsureScratchPaths();
+  FScratchPath.Clear();
+  FScratchStrokePath.Clear();
+  for I := 0 to Length(AText) - 1 do
+  begin
+    if AText[I] <> Ord(' ') then
     begin
-      if AText[I] <> Ord(' ') then
-      begin
-        Src.AddRect(CurX + 1.0, TopY + 1.0, CW - 2.0, CH - 2.0);
-        Src.MoveTo(CurX + 1.0, TopY + 1.0);
-        Src.LineTo(CurX + CW - 1.0, TopY + CH - 1.0);
-      end;
-      CurX := CurX + CW + 1.0;
+      FScratchPath.AddRect(CurX + 1.0, TopY + 1.0, CW - 2.0, CH - 2.0);
+      FScratchPath.MoveTo(CurX + 1.0, TopY + 1.0);
+      FScratchPath.LineTo(CurX + CW - 1.0, TopY + CH - 1.0);
     end;
-    FloriaBuildStrokePath(Src, Stroked, Max(1.0, CH * 0.1), fscRound, fsjRound, 4.0);
-    FRasterizer.Reset();
-    FRasterizer.FillRule := frNonZero;
-    Stroked.FeedToRasterizer(FRasterizer);
-    FRasterizer.RenderSolid(FRasterBuf, MakeColor(R, G, B, FCurrentAlpha), FBlendMode);
-  finally
-    Stroked := nil;
-    Src := nil;
+    CurX := CurX + CW + 1.0;
   end;
+  FloriaBuildStrokePath(FScratchPath, FScratchStrokePath, Max(1.0, CH * 0.1), fscRound, fsjRound, 4.0);
+  FRasterizer.Reset();
+  FRasterizer.FillRule := frNonZero;
+  FScratchStrokePath.FeedToRasterizer(FRasterizer);
+  FRasterizer.RenderSolid(FRasterBuf, MakeColor(R, G, B, FCurrentAlpha), FBlendMode);
 end;
 
 procedure TFloriaCanvasCPU.DrawTextCenteredStrokeFallback(X, Y, W, H: Int32; const AText: string;
@@ -1071,7 +1094,6 @@ end;
 procedure TFloriaCanvasCPU.RenderPath(APath: TFloriaRasterPath; const AStyle: TFloriaPathStyle; Scale: Float64 = 1.0);
 var
   EffA, MiterLim: Float64;
-  Stroked: TFloriaRasterPath;
 begin
   if not Assigned(APath) or (APath.Count = 0) or not FRasterBuf.IsValid() then Exit;
 
@@ -1099,22 +1121,19 @@ begin
     begin
       MiterLim := AStyle.StrokeMiterLimit;
       if MiterLim <= 0.0 then MiterLim := 4.0;
-      Stroked := TFloriaRasterPath.Create();
-      try
-        FloriaBuildStrokePath(APath, Stroked, AStyle.StrokeWidth * Scale,
-          AStyle.StrokeLineCap,
-          AStyle.StrokeLineJoin,
-          MiterLim);
-        FRasterizer.Reset();
-        FRasterizer.FillRule := frNonZero;
-        Stroked.FeedToRasterizer(FRasterizer);
-        FRasterizer.RenderSolid(FRasterBuf,
-          MakeColor(AStyle.Stroke.R / 255.0, AStyle.Stroke.G / 255.0,
-                    AStyle.Stroke.B / 255.0, EffA),
-          FBlendMode);
-      finally
-        Stroked := nil;
-      end;
+      EnsureScratchPaths();
+      FScratchStrokePath.Clear();
+      FloriaBuildStrokePath(APath, FScratchStrokePath, AStyle.StrokeWidth * Scale,
+        AStyle.StrokeLineCap,
+        AStyle.StrokeLineJoin,
+        MiterLim);
+      FRasterizer.Reset();
+      FRasterizer.FillRule := frNonZero;
+      FScratchStrokePath.FeedToRasterizer(FRasterizer);
+      FRasterizer.RenderSolid(FRasterBuf,
+        MakeColor(AStyle.Stroke.R / 255.0, AStyle.Stroke.G / 255.0,
+                  AStyle.Stroke.B / 255.0, EffA),
+        FBlendMode);
     end;
   end;
 end;
@@ -1138,7 +1157,6 @@ procedure TFloriaCanvasCPU.RenderRasterPathGradient(APath: TFloriaRasterPath; co
   IsStroke: Boolean = False; Scale: Float64 = 1.0);
 var
   MiterLim: Float64;
-  Stroked: TFloriaRasterPath;
 begin
   if not Assigned(APath) or (APath.Count = 0) or not Assigned(ALUT) or not FRasterBuf.IsValid() then Exit;
 
@@ -1148,18 +1166,15 @@ begin
   begin
     MiterLim := AStyle.StrokeMiterLimit;
     if MiterLim <= 0.0 then MiterLim := 4.0;
-    Stroked := TFloriaRasterPath.Create();
-    try
-      FloriaBuildStrokePath(APath, Stroked, AStyle.StrokeWidth * Scale,
-        AStyle.StrokeLineCap,
-        AStyle.StrokeLineJoin,
-        MiterLim);
-      FRasterizer.FillRule := frNonZero;
-      Stroked.FeedToRasterizer(FRasterizer);
-      FRasterizer.RenderSpanCallback(FRasterBuf, @FloriaRenderGradientSpan, @ACtx);
-    finally
-      Stroked := nil;
-    end;
+    EnsureScratchPaths();
+    FScratchStrokePath.Clear();
+    FloriaBuildStrokePath(APath, FScratchStrokePath, AStyle.StrokeWidth * Scale,
+      AStyle.StrokeLineCap,
+      AStyle.StrokeLineJoin,
+      MiterLim);
+    FRasterizer.FillRule := frNonZero;
+    FScratchStrokePath.FeedToRasterizer(FRasterizer);
+    FRasterizer.RenderSpanCallback(FRasterBuf, @FloriaRenderGradientSpan, @ACtx);
   end
   else
   begin

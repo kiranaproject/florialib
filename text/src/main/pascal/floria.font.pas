@@ -674,7 +674,7 @@ begin
         end;
       end;
 
-      ClusterStr := FloriaSlicePChar(MarkP, P);
+      ClusterStr := Copy(AText, Int32(PByte(MarkP) - PByte(PChar(AText))), Int32(PByte(P) - PByte(MarkP)));
       ClusterLeft := X;
       MeasureClusterAdvance(ClusterStr, TargetH, PrevEngine, PrevGlyphIdx, First, X, Y);
       if X < ClusterLeft then X := ClusterLeft;

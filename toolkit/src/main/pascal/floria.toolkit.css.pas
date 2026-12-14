@@ -118,6 +118,18 @@ type
 type
   TFtStyleSheetChangeNotify = procedure() of object;
 
+  TFtStyleCacheEntry = record
+    Hash        : UInt32;
+    Epoch       : UInt32;
+    DarkMode    : Boolean;
+    ElementType : string;
+    Id          : string;
+    Classes     : string;
+    Pseudo      : string;
+    InlineCss   : string;
+    Style       : TFtWidgetStyle;
+  end;
+
   { Stylesheet manager backed by Floria.CSS }
   TFtStyleSheet = class
   private
@@ -129,8 +141,19 @@ type
     FRootDisabledBlock: TCSSStyleBlock;
     FRootDarkHoverBlock: TCSSStyleBlock;
     FRootDarkDisabledBlock: TCSSStyleBlock;
+    FCache: array of TFtStyleCacheEntry;
+    FCacheCount: Int32;
+    FStyleEpoch: UInt32;
 
     procedure ClearRootBlocks();
+    procedure InvalidateStyleCache();
+    procedure GrowStyleCache();
+    function LookupCachedStyle(AHash: UInt32; ADark: Boolean;
+      const AElementType, AId, AClasses, APseudo, AInlineCss: string;
+      out AStyle: TFtWidgetStyle): Boolean;
+    procedure StoreCachedStyle(AHash: UInt32; ADark: Boolean;
+      const AElementType, AId, AClasses, APseudo, AInlineCss: string;
+      const AStyle: TFtWidgetStyle);
     function GetRootBlock(const AClasses, APseudo: string): TCSSStyleBlock;
     function GetCustomVarValue(const AVarName: string; ALocalBlock: TCSSStyleBlock; const AClasses, APseudo: string): string;
     function ResolveVarsInString(const S: string; ALocalBlock: TCSSStyleBlock; const AClasses, APseudo: string; ADepth: Int32 = 0): string;
@@ -969,6 +992,34 @@ end;
 
 { TFtStyleSheet }
 
+function HashStyleKey(const AElementType, AId, AClasses, APseudo, AInlineCss: string; ADark: Boolean): UInt32;
+var
+  h: UInt32;
+
+  procedure MixStr(const S: string);
+  var
+    i: Int32;
+  begin
+    for i := 0 to Length(S) - 1 do
+    begin
+      h := h xor UInt32(S[i]);
+      h := h * UInt32(16777619);
+    end;
+    h := h xor $FF;
+    h := h * UInt32(16777619);
+  end;
+
+begin
+  h := UInt32(2166136261);
+  if ADark then h := (h xor 1) * UInt32(16777619) else h := (h xor 0) * UInt32(16777619);
+  MixStr(AElementType);
+  MixStr(AId);
+  MixStr(AClasses);
+  MixStr(APseudo);
+  MixStr(AInlineCss);
+  Result := h;
+end;
+
 constructor TFtStyleSheet.Create();
 begin
   inherited Create();
@@ -979,6 +1030,9 @@ begin
   FRootDisabledBlock := nil;
   FRootDarkHoverBlock := nil;
   FRootDarkDisabledBlock := nil;
+  SetLength(FCache, 0);
+  FCacheCount := 0;
+  FStyleEpoch := 1;
 end;
 
 procedure TFtStyleSheet.ClearRootBlocks();
@@ -991,9 +1045,130 @@ begin
   FRootDarkDisabledBlock := nil;
 end;
 
+procedure TFtStyleSheet.InvalidateStyleCache();
+begin
+  Inc(FStyleEpoch);
+  FCacheCount := 0;
+  if FStyleEpoch = 0 then
+  begin
+    SetLength(FCache, 0);
+    FStyleEpoch := 1;
+  end;
+end;
+
+procedure TFtStyleSheet.GrowStyleCache();
+var
+  oldCap, newCap, i, idx, mask: Int32;
+  newArr: array of TFtStyleCacheEntry;
+begin
+  oldCap := Length(FCache);
+  if oldCap >= 8192 then
+  begin
+    InvalidateStyleCache();
+    Exit;
+  end;
+
+  if oldCap = 0 then
+    newCap := 256
+  else
+    newCap := oldCap * 2;
+
+  SetLength(newArr, newCap);
+  for i := 0 to newCap - 1 do
+    newArr[i].Epoch := 0;
+
+  mask := newCap - 1;
+  for i := 0 to oldCap - 1 do
+  begin
+    if FCache[i].Epoch = FStyleEpoch then
+    begin
+      idx := Int32(FCache[i].Hash) and mask;
+      while newArr[idx].Epoch = FStyleEpoch do
+        idx := (idx + 1) and mask;
+      newArr[idx] := FCache[i];
+    end;
+  end;
+
+  FCache := newArr;
+end;
+
+function TFtStyleSheet.LookupCachedStyle(AHash: UInt32; ADark: Boolean;
+  const AElementType, AId, AClasses, APseudo, AInlineCss: string;
+  out AStyle: TFtWidgetStyle): Boolean;
+var
+  cap, mask, idx: Int32;
+begin
+  Result := False;
+  cap := Length(FCache);
+  if cap = 0 then Exit;
+
+  mask := cap - 1;
+  idx := Int32(AHash) and mask;
+  while FCache[idx].Epoch = FStyleEpoch do
+  begin
+    if (FCache[idx].Hash = AHash) and
+       (FCache[idx].DarkMode = ADark) and
+       (FCache[idx].ElementType = AElementType) and
+       (FCache[idx].Id = AId) and
+       (FCache[idx].Classes = AClasses) and
+       (FCache[idx].Pseudo = APseudo) and
+       (FCache[idx].InlineCss = AInlineCss) then
+    begin
+      AStyle := FCache[idx].Style;
+      Result := True;
+      Exit;
+    end;
+    idx := (idx + 1) and mask;
+  end;
+end;
+
+procedure TFtStyleSheet.StoreCachedStyle(AHash: UInt32; ADark: Boolean;
+  const AElementType, AId, AClasses, APseudo, AInlineCss: string;
+  const AStyle: TFtWidgetStyle);
+var
+  cap, mask, idx: Int32;
+begin
+  cap := Length(FCache);
+  if (cap = 0) or ((FCacheCount + 1) * 2 >= cap) then
+  begin
+    GrowStyleCache();
+    cap := Length(FCache);
+  end;
+
+  mask := cap - 1;
+  idx := Int32(AHash) and mask;
+  while FCache[idx].Epoch = FStyleEpoch do
+  begin
+    if (FCache[idx].Hash = AHash) and
+       (FCache[idx].DarkMode = ADark) and
+       (FCache[idx].ElementType = AElementType) and
+       (FCache[idx].Id = AId) and
+       (FCache[idx].Classes = AClasses) and
+       (FCache[idx].Pseudo = APseudo) and
+       (FCache[idx].InlineCss = AInlineCss) then
+    begin
+      FCache[idx].Style := AStyle;
+      Exit;
+    end;
+    idx := (idx + 1) and mask;
+  end;
+
+  FCache[idx].Hash := AHash;
+  FCache[idx].Epoch := FStyleEpoch;
+  FCache[idx].DarkMode := ADark;
+  FCache[idx].ElementType := AElementType;
+  FCache[idx].Id := AId;
+  FCache[idx].Classes := AClasses;
+  FCache[idx].Pseudo := APseudo;
+  FCache[idx].InlineCss := AInlineCss;
+  FCache[idx].Style := AStyle;
+  Inc(FCacheCount);
+end;
+
 destructor TFtStyleSheet.Destroy();
 begin
   Clear();
+  SetLength(FCache, 0);
   FResolver := nil;
   inherited Destroy();
 end;
@@ -1001,6 +1176,7 @@ end;
 procedure TFtStyleSheet.Clear();
 begin
   ClearRootBlocks();
+  InvalidateStyleCache();
   if Assigned(FResolver) then
     FResolver.Clear();
 end;
@@ -2216,10 +2392,17 @@ end;
 
 function TFtStyleSheet.ResolveStyle(const AElementType, AId, AClasses, APseudo: string; const AInlineCss: string): TFtWidgetStyle;
 var
+  keyHash: UInt32;
+  darkFlag: Boolean;
   adapter: ICSSElement;
   resolvedBlock: TCSSStyleBlock;
   inlineStyle: TFtWidgetStyle;
 begin
+  darkFlag := GCssDarkMode;
+  keyHash := HashStyleKey(AElementType, AId, AClasses, APseudo, AInlineCss, darkFlag);
+  if LookupCachedStyle(keyHash, darkFlag, AElementType, AId, AClasses, APseudo, AInlineCss, Result) then
+    Exit;
+
   Result.Init();
   adapter := TFtCSSElementAdapter.Create(AElementType, AId, AClasses, APseudo);
   resolvedBlock := FResolver.ResolveStyle(adapter);
@@ -2236,6 +2419,7 @@ begin
   end;
 
   ApplyBaselineDefaults(Result, AElementType, AClasses, APseudo);
+  StoreCachedStyle(keyHash, darkFlag, AElementType, AId, AClasses, APseudo, AInlineCss, Result);
 end;
 
 function TFtStyleSheet.ParseInlineStyle(const AInlineCss: string; const AClasses: string; const APseudo: string): TFtWidgetStyle;
@@ -2275,11 +2459,16 @@ begin
 end;
 
 function FtAppendStyleSheet(const ACss: string): Boolean;
+var
+  sheet: TFtStyleSheet;
 begin
   Result := False;
   if Trim(ACss) = '' then Exit;
   try
-    FtGetStyleSheet().FResolver.AddCSS(ACss);
+    sheet := FtGetStyleSheet();
+    sheet.FResolver.AddCSS(ACss);
+    sheet.ClearRootBlocks();
+    sheet.InvalidateStyleCache();
     Result := True;
   except
     Result := False;
