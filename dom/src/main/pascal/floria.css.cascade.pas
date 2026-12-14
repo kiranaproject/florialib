@@ -99,7 +99,13 @@ type
 
   TCSSStyleResolver = class(TObject)
   private
-    FStylesheets: TObjectList; // owns TCSSStylesheet
+    FStylesheets     : TObjectList; // owns TCSSStylesheet
+    FCompiledRules   : TObjectList; // owns TCSSCompiledRule
+    FCompiledDirty   : Boolean;
+    FCompiledRuleCnt : Int32;
+
+    procedure InvalidateCompiled();
+    procedure EnsureCompiled();
   public
     constructor Create();
     destructor Destroy(); override;
@@ -524,8 +530,41 @@ end;
 // ── TCSSStyleResolver ───────────────────────────────────────────────────────
 
 type
-  TCSSMatchedDecl = record
-    PropertyId  : TCSSPropertyId;
+  TCSSCompiledSelectorInfo = record
+    Complex         : TCSSComplexSelector;
+    Spec            : TCSSSpecificity;
+    RightTagLower   : string;
+    RightId         : string;
+    RightFirstClass : string;
+    IsPureSimple    : Boolean;
+  end;
+
+  TCSSCompiledRule = class(TObject)
+  public
+    SelList         : TCSSSelectorList;
+    Block           : TCSSStyleBlock;
+    Selectors       : array of TCSSCompiledSelectorInfo;
+    SourceOrder     : Int32;
+    HasSingleSel    : Boolean;
+    FastTagLower    : string;
+    FastId          : string;
+    FastFirstClass  : string;
+    FastIsPureSimple: Boolean;
+
+    constructor Create(const ARule: TCSSQualifiedRule; const ASourceOrder: Int32);
+    destructor Destroy(); override;
+    function Matches(const AElement: ICSSElement; const AElemTagLower, AElemId: string; out ABestSpec: TCSSSpecificity): Boolean;
+  end;
+
+  TCSSWinDecl = record
+    HasWin      : Boolean;
+    Value       : TCSSPropertyValue;
+    Important   : Boolean;
+    Specificity : TCSSSpecificity;
+    SourceOrder : Int32;
+  end;
+
+  TCSSCustomWinDecl = record
     CustomName  : string;
     Value       : TCSSPropertyValue;
     Important   : Boolean;
@@ -533,22 +572,180 @@ type
     SourceOrder : Int32;
   end;
 
+constructor TCSSCompiledRule.Create(const ARule: TCSSQualifiedRule; const ASourceOrder: Int32);
+var
+  I        : Int32;
+  Complex  : TCSSComplexSelector;
+  RightComp: TCSSCompoundSelector;
+begin
+  inherited Create();
+  SourceOrder := ASourceOrder;
+  SelList := ParseSelectorList(ARule.Prelude);
+  Block := TCSSStyleBlock.FromDeclarationList(ARule.Declarations, True);
+
+  SetLength(Selectors, SelList.Count);
+  for I := 0 to SelList.Count - 1 do
+  begin
+    Complex := SelList[I];
+    Selectors[I].Complex := Complex;
+    Selectors[I].Spec := Complex.CalculateSpecificity();
+    Selectors[I].RightTagLower := '';
+    Selectors[I].RightId := '';
+    Selectors[I].RightFirstClass := '';
+    Selectors[I].IsPureSimple := False;
+
+    if Complex.Count > 0 then
+    begin
+      RightComp := Complex[Complex.Count - 1];
+      if (not RightComp.Universal) and (RightComp.TagName <> '') then
+        Selectors[I].RightTagLower := LowerCase(RightComp.TagName);
+      Selectors[I].RightId := RightComp.Id;
+      if RightComp.Classes.Count > 0 then
+        Selectors[I].RightFirstClass := RightComp.Classes[0];
+      Selectors[I].IsPureSimple :=
+        (Complex.Count = 1) and
+        (RightComp.Classes.Count <= 1) and
+        (RightComp.AttributeCount = 0) and
+        (RightComp.PseudoClasses.Count = 0);
+    end;
+  end;
+
+  HasSingleSel := SelList.Count = 1;
+  if HasSingleSel then
+  begin
+    FastTagLower := Selectors[0].RightTagLower;
+    FastId := Selectors[0].RightId;
+    FastFirstClass := Selectors[0].RightFirstClass;
+    FastIsPureSimple := Selectors[0].IsPureSimple;
+  end
+  else
+  begin
+    FastTagLower := '';
+    FastId := '';
+    FastFirstClass := '';
+    FastIsPureSimple := False;
+  end;
+end;
+
+destructor TCSSCompiledRule.Destroy();
+begin
+  SetLength(Selectors, 0);
+  Block := nil;
+  SelList := nil;
+  inherited Destroy();
+end;
+
+function TCSSCompiledRule.Matches(const AElement: ICSSElement; const AElemTagLower, AElemId: string; out ABestSpec: TCSSSpecificity): Boolean;
+var
+  I   : Int32;
+  Cnt : Int32;
+begin
+  Result := False;
+  Cnt := Length(Selectors);
+  if Cnt = 0 then
+  begin
+    ABestSpec := TCSSSpecificity.Zero();
+    Exit;
+  end;
+
+  // Fast path when a rule has only a single complex selector
+  if HasSingleSel then
+  begin
+    if (FastTagLower <> '') and (FastTagLower <> AElemTagLower) then
+      Exit;
+    if (FastId <> '') and (FastId <> AElemId) then
+      Exit;
+    if (FastFirstClass <> '') and (not AElement.HasClass(FastFirstClass)) then
+      Exit;
+    if FastIsPureSimple or MatchesComplexSelector(Selectors[0].Complex, AElement) then
+    begin
+      ABestSpec := Selectors[0].Spec;
+      Result := True;
+    end;
+    Exit;
+  end;
+
+  ABestSpec := TCSSSpecificity.Zero();
+  for I := 0 to Cnt - 1 do
+  begin
+    if (Selectors[I].RightTagLower <> '') and (Selectors[I].RightTagLower <> AElemTagLower) then
+      Continue;
+    if (Selectors[I].RightId <> '') and (Selectors[I].RightId <> AElemId) then
+      Continue;
+    if (Selectors[I].RightFirstClass <> '') and (not AElement.HasClass(Selectors[I].RightFirstClass)) then
+      Continue;
+    if Selectors[I].IsPureSimple or MatchesComplexSelector(Selectors[I].Complex, AElement) then
+    begin
+      if (not Result) or (Selectors[I].Spec.CompareTo(ABestSpec) > 0) then
+        ABestSpec := Selectors[I].Spec;
+      Result := True;
+    end;
+  end;
+end;
+
 constructor TCSSStyleResolver.Create();
 begin
   inherited Create();
   FStylesheets := TObjectList.Create(True); // owns stylesheets
+  FCompiledRules := TObjectList.Create(True); // owns TCSSCompiledRule
+  FCompiledDirty := True;
+  FCompiledRuleCnt := 0;
 end;
 
 destructor TCSSStyleResolver.Destroy();
 begin
+  FCompiledRules := nil;
   FStylesheets := nil;
   inherited Destroy();
+end;
+
+procedure TCSSStyleResolver.InvalidateCompiled();
+begin
+  FCompiledDirty := True;
+  FCompiledRuleCnt := 0;
+  FCompiledRules.Clear();
+end;
+
+procedure TCSSStyleResolver.EnsureCompiled();
+var
+  SheetIdx : Int32;
+  Sheet    : TCSSStylesheet;
+  RuleIdx  : Int32;
+  TotalRaw : Int32;
+  SourceSeq: Int32;
+begin
+  TotalRaw := 0;
+  for SheetIdx := 0 to FStylesheets.Count - 1 do
+    TotalRaw := TotalRaw + TCSSStylesheet(FStylesheets[SheetIdx]).Rules.Count;
+
+  if (not FCompiledDirty) and (TotalRaw = FCompiledRuleCnt) then
+    Exit;
+
+  FCompiledRules.Clear();
+  SourceSeq := 0;
+  for SheetIdx := 0 to FStylesheets.Count - 1 do
+  begin
+    Sheet := TCSSStylesheet(FStylesheets[SheetIdx]);
+    for RuleIdx := 0 to Sheet.Rules.Count - 1 do
+    begin
+      if not (TObject(Sheet.Rules[RuleIdx]) is TCSSQualifiedRule) then
+        Continue;
+      Inc(SourceSeq);
+      FCompiledRules.Add(TCSSCompiledRule.Create(TCSSQualifiedRule(Sheet.Rules[RuleIdx]), SourceSeq));
+    end;
+  end;
+
+  FCompiledRuleCnt := TotalRaw;
+  FCompiledDirty := False;
 end;
 
 procedure TCSSStyleResolver.AddStylesheet(const ASheet: TCSSStylesheet);
 begin
   if ASheet <> nil then
+  begin
     FStylesheets.Add(ASheet);
+    FCompiledDirty := True;
+  end;
 end;
 
 procedure TCSSStyleResolver.AddCSS(const ACSS: string);
@@ -559,28 +756,30 @@ end;
 procedure TCSSStyleResolver.Clear();
 begin
   FStylesheets.Clear();
+  InvalidateCompiled();
 end;
 
 function TCSSStyleResolver.ResolveStyle(const AElement: ICSSElement; const AParentStyle: TCSSStyleBlock): TCSSStyleBlock;
 var
-  ResultBlock : TCSSStyleBlock;
-  SheetIdx    : Int32;
-  Sheet       : TCSSStylesheet;
-  RuleIdx     : Int32;
-  Rule        : TCSSQualifiedRule;
-  SelList     : TCSSSelectorList;
-  BestSpec    : TCSSSpecificity;
-  MatchedList : array of TCSSMatchedDecl;
-  MatchedCount: Int32;
-  SourceSeq   : Int32;
-  ParsedBlock : TCSSStyleBlock;
-  DIdx        : Int32;
-  Decl        : TCSSStyleDeclaration;
-  I, J        : Int32;
-  Temp        : TCSSMatchedDecl;
-  TakeA       : Boolean;
-  Prop        : TCSSPropertyId;
-  ParentDecl  : TCSSStyleDeclaration;
+  ResultBlock   : TCSSStyleBlock;
+  RuleIdx       : Int32;
+  CR            : TCSSCompiledRule;
+  BestSpec      : TCSSSpecificity;
+  ElemTagLower  : string;
+  ElemId        : string;
+  Winners       : array[TCSSPropertyId] of TCSSWinDecl;
+  InheritedSeen : array[TCSSPropertyId] of Boolean;
+  CustomWinners : array of TCSSCustomWinDecl;
+  CustomCount   : Int32;
+  CustomCap     : Int32;
+  DIdx          : Int32;
+  Decl          : TCSSStyleDeclaration;
+  Prop          : TCSSPropertyId;
+  Beats         : Boolean;
+  Cmp           : Int32;
+  I             : Int32;
+  FoundCustom   : Boolean;
+  ParentDecl    : TCSSStyleDeclaration;
 begin
   ResultBlock := TCSSStyleBlock.Create();
   if AElement = nil then
@@ -589,115 +788,123 @@ begin
     Exit;
   end;
 
-  SetLength(MatchedList, 0);
-  MatchedCount := 0;
-  SourceSeq := 0;
+  EnsureCompiled();
 
-  // 1. Collect all matching rules across stylesheets
-  for SheetIdx := 0 to FStylesheets.Count - 1 do
+  for Prop := Low(TCSSPropertyId) to High(TCSSPropertyId) do
+    Winners[Prop].HasWin := False;
+
+  CustomCount := 0;
+  CustomCap := 0;
+  SetLength(CustomWinners, 0);
+
+  ElemTagLower := LowerCase(AElement.GetTagName());
+  ElemId := AElement.GetId();
+
+  // 1. Collect winning declarations directly in SourceOrder without re-parsing
+  for RuleIdx := 0 to FCompiledRules.Count - 1 do
   begin
-    Sheet := TCSSStylesheet(FStylesheets[SheetIdx]);
-    for RuleIdx := 0 to Sheet.Rules.Count - 1 do
-    begin
-      if not (TObject(Sheet.Rules[RuleIdx]) is TCSSQualifiedRule) then
-        Continue;
+    CR := TCSSCompiledRule(FCompiledRules[RuleIdx]);
+    if not CR.Matches(AElement, ElemTagLower, ElemId, BestSpec) then
+      Continue;
 
-      Inc(SourceSeq);
-      Rule := TCSSQualifiedRule(Sheet.Rules[RuleIdx]);
-      SelList := ParseSelectorList(Rule.Prelude);
-      try
-        if MatchesSelectorList(SelList, AElement, BestSpec) then
+    for DIdx := 0 to CR.Block.Count - 1 do
+    begin
+      Decl := CR.Block[DIdx];
+      Prop := Decl.PropertyId;
+
+      if Prop = cpiCustom then
+      begin
+        FoundCustom := False;
+        for I := 0 to CustomCount - 1 do
         begin
-          // Parse declaration block with shorthand expansions
-          ParsedBlock := TCSSStyleBlock.FromDeclarationList(Rule.Declarations, True);
-          try
-            for DIdx := 0 to ParsedBlock.Count - 1 do
+          if CustomWinners[I].CustomName = Decl.CustomName then
+          begin
+            FoundCustom := True;
+            Beats := False;
+            if Decl.Important <> CustomWinners[I].Important then
+              Beats := Decl.Important
+            else if BestSpec.CompareTo(CustomWinners[I].Specificity) >= 0 then
+              Beats := True;
+
+            if Beats then
             begin
-              Decl := ParsedBlock[DIdx];
-              SetLength(MatchedList, MatchedCount + 1);
-              MatchedList[MatchedCount].PropertyId  := Decl.PropertyId;
-              MatchedList[MatchedCount].CustomName  := Decl.CustomName;
-              MatchedList[MatchedCount].Value       := Decl.Value;
-              MatchedList[MatchedCount].Important   := Decl.Important;
-              MatchedList[MatchedCount].Specificity := BestSpec;
-              MatchedList[MatchedCount].SourceOrder := SourceSeq;
-              Inc(MatchedCount);
+              CustomWinners[I].Value := Decl.Value;
+              CustomWinners[I].Important := Decl.Important;
+              CustomWinners[I].Specificity := BestSpec;
+              CustomWinners[I].SourceOrder := CR.SourceOrder;
             end;
-          finally
-            ParsedBlock := nil;
+            Break;
           end;
         end;
-      finally
-        SelList := nil;
-      end;
-    end;
-  end;
 
-  // 2. Sort matched declarations by CSS cascade precedence:
-  //    Importance > Specificity > Source Order
-  for I := 0 to MatchedCount - 2 do
-  begin
-    for J := I + 1 to MatchedCount - 1 do
-    begin
-      // Does MatchedList[J] beat MatchedList[I]?
-      TakeA := True;
-      if MatchedList[I].Important <> MatchedList[J].Important then
-      begin
-        if MatchedList[J].Important then
-          TakeA := False;
-      end
+        if not FoundCustom then
+        begin
+          if CustomCount >= CustomCap then
+          begin
+            if CustomCap = 0 then CustomCap := 8 else CustomCap := CustomCap * 2;
+            SetLength(CustomWinners, CustomCap);
+          end;
+          CustomWinners[CustomCount].CustomName := Decl.CustomName;
+          CustomWinners[CustomCount].Value := Decl.Value;
+          CustomWinners[CustomCount].Important := Decl.Important;
+          CustomWinners[CustomCount].Specificity := BestSpec;
+          CustomWinners[CustomCount].SourceOrder := CR.SourceOrder;
+          Inc(CustomCount);
+        end;
+        Continue;
+      end;
+
+      if not Winners[Prop].HasWin then
+        Beats := True
+      else if Decl.Important <> Winners[Prop].Important then
+        Beats := Decl.Important
       else
       begin
-        // Both equal importance: compare specificity
-        if MatchedList[J].Specificity.CompareTo(MatchedList[I].Specificity) > 0 then
-          TakeA := False
-        else if MatchedList[J].Specificity.CompareTo(MatchedList[I].Specificity) = 0 then
-        begin
-          // Equal specificity: compare source order
-          if MatchedList[J].SourceOrder > MatchedList[I].SourceOrder then
-            TakeA := False;
-        end;
+        Cmp := BestSpec.CompareTo(Winners[Prop].Specificity);
+        Beats := Cmp >= 0; // CR.SourceOrder strictly increases across rules
       end;
 
-      if not TakeA then
+      if Beats then
       begin
-        Temp := MatchedList[I];
-        MatchedList[I] := MatchedList[J];
-        MatchedList[J] := Temp;
+        Winners[Prop].HasWin := True;
+        Winners[Prop].Value := Decl.Value;
+        Winners[Prop].Important := Decl.Important;
+        Winners[Prop].Specificity := BestSpec;
+        Winners[Prop].SourceOrder := CR.SourceOrder;
       end;
     end;
   end;
 
-  // 3. Apply sorted winning declarations to the resulting style block
-  for I := 0 to MatchedCount - 1 do
+  // 2. Emit winning standard declarations
+  for Prop := Low(TCSSPropertyId) to High(TCSSPropertyId) do
   begin
-    if MatchedList[I].PropertyId = cpiCustom then
-    begin
-      if ResultBlock.GetCustom(MatchedList[I].CustomName) = nil then
-        ResultBlock.SetCustom(MatchedList[I].CustomName, MatchedList[I].Value, MatchedList[I].Important);
-    end
-    else
-    begin
-      if not ResultBlock.HasProperty(MatchedList[I].PropertyId) then
-        ResultBlock.SetProperty(MatchedList[I].PropertyId, MatchedList[I].Value, MatchedList[I].Important);
-    end;
+    if Winners[Prop].HasWin then
+      ResultBlock.Add(TCSSStyleDeclaration.Create(Prop, Winners[Prop].Value, Winners[Prop].Important));
   end;
 
-  // 4. Inherit properties from parent if not set
+  // 3. Emit winning custom declarations
+  for I := 0 to CustomCount - 1 do
+    ResultBlock.Add(TCSSStyleDeclaration.CreateCustom(CustomWinners[I].CustomName, CustomWinners[I].Value, CustomWinners[I].Important));
+
+  // 4. Inherit properties from parent in reverse declaration order (latest wins)
   if AParentStyle <> nil then
   begin
     for Prop := Low(TCSSPropertyId) to High(TCSSPropertyId) do
+      InheritedSeen[Prop] := False;
+
+    for I := AParentStyle.Count - 1 downto 0 do
     begin
-      if CSSIsInheritedProperty(Prop) and (not ResultBlock.HasProperty(Prop)) then
+      ParentDecl := AParentStyle[I];
+      Prop := ParentDecl.PropertyId;
+      if (Prop <> cpiCustom) and (not Winners[Prop].HasWin) and (not InheritedSeen[Prop]) and CSSIsInheritedProperty(Prop) then
       begin
-        ParentDecl := AParentStyle.GetDeclaration(Prop);
-        if ParentDecl <> nil then
-          ResultBlock.SetProperty(Prop, ParentDecl.Value, False);
+        InheritedSeen[Prop] := True;
+        ResultBlock.Add(TCSSStyleDeclaration.Create(Prop, ParentDecl.Value, False));
       end;
     end;
   end;
 
-  SetLength(MatchedList, 0);
+  SetLength(CustomWinners, 0);
   Result := ResultBlock;
 end;
 

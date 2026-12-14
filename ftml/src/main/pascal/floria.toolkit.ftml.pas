@@ -688,7 +688,10 @@ begin
   end;
   FBindings[FBindingCount].LastVisible := AItem.Visible;
   FBindings[FBindingCount].LastChecked := AItem.GetPropertyAsBoolean('checked', False);
-  FBindings[FBindingCount].LastValue := AItem.GetPropertyAsNumber('value', 0.0);
+  if AWidget is TFtSegmentedControl then
+    FBindings[FBindingCount].LastValue := AItem.GetPropertyAsNumber('selectedIndex', -1.0)
+  else
+    FBindings[FBindingCount].LastValue := AItem.GetPropertyAsNumber('value', 0.0);
   FBindings[FBindingCount].LastColor := AItem.GetPropertyAsString('color', '');
 
   Inc(FBindingCount);
@@ -2261,10 +2264,25 @@ begin
   RegisterBinding(AItem, W);
   DoWidgetCreated(AItem, W);
 
-  { Recursively instantiate child items }
+  { Recursively instantiate child items with layout batched on container W }
   if not childrenHandled then
-    for i := 0 to AItem.ChildCount() - 1 do
-      BuildWidgetTree(AItem.GetChild(i), W);
+  begin
+    if W <> nil then
+    begin
+      W.BeginLayoutUpdate();
+      try
+        for i := 0 to AItem.ChildCount() - 1 do
+          BuildWidgetTree(AItem.GetChild(i), W);
+      finally
+        W.EndLayoutUpdate();
+      end;
+    end
+    else
+    begin
+      for i := 0 to AItem.ChildCount() - 1 do
+        BuildWidgetTree(AItem.GetChild(i), W);
+    end;
+  end;
 
   Result := W;
 end;
@@ -2543,8 +2561,13 @@ begin
     FRootItem.Height := Height;
   end;
 
-  FRootWidget := BuildWidgetTree(FRootItem, Self);
-  SyncProperties();
+  BeginLayoutUpdate();
+  try
+    FRootWidget := BuildWidgetTree(FRootItem, Self);
+    SyncProperties();
+  finally
+    EndLayoutUpdate();
+  end;
   Result := FRootItem;
 end;
 
@@ -2826,6 +2849,13 @@ begin
   try
     for i := 0 to FBindingCount - 1 do
     begin
+      W := FBindings[i].Widget;
+      if (W is TFtFlexBox) or (W is TFtGrid) then
+        W.BeginLayoutUpdate();
+    end;
+    try
+    for i := 0 to FBindingCount - 1 do
+    begin
       item := FBindings[i].Item;
       W := FBindings[i].Widget;
       if (item = nil) or (W = nil) then Continue;
@@ -3032,8 +3062,12 @@ begin
       else if W is TFtSegmentedControl then
       begin
         curVal := item.GetPropertyAsNumber('selectedIndex', -1.0);
-        if (curVal >= 0.0) and (Round(curVal) <> TFtSegmentedControl(W).SelectedIndex) then
-          TFtSegmentedControl(W).SelectedIndex := Round(curVal);
+        if (curVal >= 0.0) and (Abs(curVal - FBindings[i].LastValue) > 0.5) then
+        begin
+          if Round(curVal) <> TFtSegmentedControl(W).SelectedIndex then
+            TFtSegmentedControl(W).SelectedIndex := Round(curVal);
+          FBindings[i].LastValue := curVal;
+        end;
       end
       else if W is TFtSplitter then
       begin
@@ -3106,9 +3140,9 @@ begin
 
       // Layout container refresh
       if W is TFtFlexBox then
-        TFtFlexBox(W).UpdateLayout()
+        TFtFlexBox(W).MarkLayoutDirty()
       else if W is TFtGrid then
-        TFtGrid(W).UpdateLayout()
+        TFtGrid(W).MarkLayoutDirty()
       else if W is TFtFloatingBar then
         TFtFloatingBar(W).UpdateAnchor();
 
@@ -3232,6 +3266,14 @@ begin
 
     if layoutNeeded then
       Self.Invalidate();
+    finally
+      for i := 0 to FBindingCount - 1 do
+      begin
+        W := FBindings[i].Widget;
+        if (W is TFtFlexBox) or (W is TFtGrid) then
+          W.EndLayoutUpdate();
+      end;
+    end;
   finally
     FIsSyncing := False;
   end;

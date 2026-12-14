@@ -688,8 +688,31 @@ end;
 
 procedure FloriaBlendScanline(ADst, ASrc: PBlendPixel; AWidth: Int32; ABlendMode: TFloriaBlendMode; ACover: Byte = 255);
 var
-  I: Int32;
+  I, SA, S1A: Int32;
 begin
+  if (AWidth <= 0) or (ADst = nil) or (ASrc = nil) or (ACover = 0) then Exit;
+
+  if (ABlendMode = fbmSrcOver) and (ACover = 255) then
+  begin
+    for I := 0 to AWidth - 1 do
+    begin
+      SA := ASrc^.A;
+      if SA = 255 then
+        ADst^ := ASrc^
+      else if SA > 0 then
+      begin
+        S1A := 255 - SA;
+        ADst^.R := Clamp255(ASrc^.R + Mul255(ADst^.R, S1A));
+        ADst^.G := Clamp255(ASrc^.G + Mul255(ADst^.G, S1A));
+        ADst^.B := Clamp255(ASrc^.B + Mul255(ADst^.B, S1A));
+        ADst^.A := Clamp255(SA + Mul255(ADst^.A, S1A));
+      end;
+      Inc(ADst);
+      Inc(ASrc);
+    end;
+    Exit;
+  end;
+
   for I := 0 to AWidth - 1 do
   begin
     DoBlendPixel(ADst, ASrc^, ABlendMode, ACover);
@@ -700,8 +723,49 @@ end;
 
 procedure FloriaBlendFill(ADst: PBlendPixel; AWidth: Int32; const ASrc: TBlendPixel; ABlendMode: TFloriaBlendMode; ACover: Byte = 255);
 var
-  I: Int32;
+  I, SR, SG, SB, SA, S1A: Int32;
+  EffSrc: TBlendPixel;
 begin
+  if (AWidth <= 0) or (ADst = nil) or (ACover = 0) then Exit;
+
+  if (ABlendMode = fbmSrcOver) or (ABlendMode = fbmSrc) then
+  begin
+    SR := ASrc.R; SG := ASrc.G; SB := ASrc.B; SA := ASrc.A;
+    if ACover < 255 then
+    begin
+      SR := Mul255(SR, ACover);
+      SG := Mul255(SG, ACover);
+      SB := Mul255(SB, ACover);
+      SA := Mul255(SA, ACover);
+    end;
+    if SA = 0 then Exit;
+
+    if (ABlendMode = fbmSrc) or (SA = 255) then
+    begin
+      EffSrc.R := Clamp255(SR); EffSrc.G := Clamp255(SG);
+      EffSrc.B := Clamp255(SB); EffSrc.A := Clamp255(SA);
+      for I := 0 to AWidth - 1 do
+      begin
+        ADst^ := EffSrc;
+        Inc(ADst);
+      end;
+      Exit;
+    end;
+
+    S1A := 255 - SA;
+    for I := 0 to AWidth - 1 do
+    begin
+      ADst^.R := Clamp255(SR + Mul255(ADst^.R, S1A));
+      ADst^.G := Clamp255(SG + Mul255(ADst^.G, S1A));
+      ADst^.B := Clamp255(SB + Mul255(ADst^.B, S1A));
+      ADst^.A := Clamp255(SA + Mul255(ADst^.A, S1A));
+      Inc(ADst);
+    end;
+    Exit;
+  end;
+
+  if ABlendMode = fbmDst then Exit;
+
   for I := 0 to AWidth - 1 do
   begin
     DoBlendPixel(ADst, ASrc, ABlendMode, ACover);

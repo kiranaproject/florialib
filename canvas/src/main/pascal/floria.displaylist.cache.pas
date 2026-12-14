@@ -527,7 +527,20 @@ var
 begin
   if not Assigned(ACanvas) or not Assigned(FPicture) or AViewport.IsEmpty then Exit;
 
-  PrepareViewport(AViewport);
+  Inc(FCurrentEpoch);
+
+  VisibleTiles := GetIntersectingTiles(AViewport);
+  for I := 0 to High(VisibleTiles) do
+  begin
+    Tile := VisibleTiles[I];
+    Tile.LastAccessEpoch := FCurrentEpoch;
+    if Tile.Dirty or not Assigned(Tile.Surface) then
+      RasterizeTile(Tile)
+    else
+      Inc(FStats.CacheHits);
+  end;
+
+  EnforceBudget();
 
   ClipX := Floor(ADestPoint.X);
   ClipY := Floor(ADestPoint.Y);
@@ -536,7 +549,6 @@ begin
 
   ACanvas.PushClipRect(ClipX, ClipY, ClipW, ClipH);
   try
-    VisibleTiles := GetIntersectingTiles(AViewport);
     for I := 0 to High(VisibleTiles) do
     begin
       Tile := VisibleTiles[I];

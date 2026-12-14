@@ -78,6 +78,8 @@ type
     FGridRow: Int32;
     FGridColSpan: Int32;
     FGridRowSpan: Int32;
+    FLayoutUpdateDepth: Int32;
+    FLayoutDirty: Boolean;
     FTag: Int;
     FOnDestroy: TNotifyEvent;
     function GetFont(): TFtFont; virtual;
@@ -159,6 +161,9 @@ type
     procedure SetBounds(AX, AY, AW, AH: Int32); virtual;
     procedure GetBounds(out AX, AY, AW, AH: Int32); virtual;
     procedure UpdateLayout(); virtual;
+    procedure BeginLayoutUpdate(); virtual;
+    procedure EndLayoutUpdate(); virtual;
+    procedure MarkLayoutDirty(); virtual;
     procedure SetMargin(ALeft, ATop, ARight, ABottom: Int32); virtual;
     procedure SetMarginAll(AMargin: Int32); virtual;
     procedure SetGridCell(ACol, ARow: Int32; AColSpan: Int32 = 1; ARowSpan: Int32 = 1); virtual;
@@ -245,6 +250,8 @@ begin
   FGridRow := -1;
   FGridColSpan := 1;
   FGridRowSpan := 1;
+  FLayoutUpdateDepth := 0;
+  FLayoutDirty := False;
   if Assigned(Parent) then
     Parent.Children.Add(Self);
 end;
@@ -701,7 +708,7 @@ begin
   if Abs(FFlexGrow - AValue) > 1e-6 then
   begin
     FFlexGrow := AValue;
-    if Assigned(Parent) and (Parent.Width > 0) and (Parent.Height > 0) then Parent.UpdateLayout();
+    if Assigned(Parent) and (Parent.Width > 0) and (Parent.Height > 0) then Parent.MarkLayoutDirty();
   end;
 end;
 
@@ -710,7 +717,7 @@ begin
   if Abs(FFlexShrink - AValue) > 1e-6 then
   begin
     FFlexShrink := AValue;
-    if Assigned(Parent) and (Parent.Width > 0) and (Parent.Height > 0) then Parent.UpdateLayout();
+    if Assigned(Parent) and (Parent.Width > 0) and (Parent.Height > 0) then Parent.MarkLayoutDirty();
   end;
 end;
 
@@ -719,7 +726,7 @@ begin
   if Abs(FFlexBasis - AValue) > 1e-6 then
   begin
     FFlexBasis := AValue;
-    if Assigned(Parent) and (Parent.Width > 0) and (Parent.Height > 0) then Parent.UpdateLayout();
+    if Assigned(Parent) and (Parent.Width > 0) and (Parent.Height > 0) then Parent.MarkLayoutDirty();
   end;
 end;
 
@@ -728,7 +735,7 @@ begin
   if FAlignSelf <> AValue then
   begin
     FAlignSelf := AValue;
-    if Assigned(Parent) and (Parent.Width > 0) and (Parent.Height > 0) then Parent.UpdateLayout();
+    if Assigned(Parent) and (Parent.Width > 0) and (Parent.Height > 0) then Parent.MarkLayoutDirty();
   end;
 end;
 
@@ -737,7 +744,7 @@ begin
   if FMarginLeft <> AValue then
   begin
     FMarginLeft := AValue;
-    if Assigned(Parent) and (Parent.Width > 0) and (Parent.Height > 0) then Parent.UpdateLayout();
+    if Assigned(Parent) and (Parent.Width > 0) and (Parent.Height > 0) then Parent.MarkLayoutDirty();
   end;
 end;
 
@@ -746,7 +753,7 @@ begin
   if FMarginTop <> AValue then
   begin
     FMarginTop := AValue;
-    if Assigned(Parent) and (Parent.Width > 0) and (Parent.Height > 0) then Parent.UpdateLayout();
+    if Assigned(Parent) and (Parent.Width > 0) and (Parent.Height > 0) then Parent.MarkLayoutDirty();
   end;
 end;
 
@@ -755,7 +762,7 @@ begin
   if FMarginRight <> AValue then
   begin
     FMarginRight := AValue;
-    if Assigned(Parent) and (Parent.Width > 0) and (Parent.Height > 0) then Parent.UpdateLayout();
+    if Assigned(Parent) and (Parent.Width > 0) and (Parent.Height > 0) then Parent.MarkLayoutDirty();
   end;
 end;
 
@@ -764,7 +771,7 @@ begin
   if FMarginBottom <> AValue then
   begin
     FMarginBottom := AValue;
-    if Assigned(Parent) and (Parent.Width > 0) and (Parent.Height > 0) then Parent.UpdateLayout();
+    if Assigned(Parent) and (Parent.Width > 0) and (Parent.Height > 0) then Parent.MarkLayoutDirty();
   end;
 end;
 
@@ -774,7 +781,7 @@ begin
   FMarginTop := ATop;
   FMarginRight := ARight;
   FMarginBottom := ABottom;
-  if Assigned(Parent) and (Parent.Width > 0) and (Parent.Height > 0) then Parent.UpdateLayout();
+  if Assigned(Parent) and (Parent.Width > 0) and (Parent.Height > 0) then Parent.MarkLayoutDirty();
 end;
 
 procedure TFtWidget.SetMarginAll(AMargin: Int32);
@@ -787,7 +794,7 @@ begin
   if FGridColumn <> AValue then
   begin
     FGridColumn := AValue;
-    if Assigned(Parent) and (Parent.Width > 0) and (Parent.Height > 0) then Parent.UpdateLayout();
+    if Assigned(Parent) and (Parent.Width > 0) and (Parent.Height > 0) then Parent.MarkLayoutDirty();
   end;
 end;
 
@@ -796,7 +803,7 @@ begin
   if FGridRow <> AValue then
   begin
     FGridRow := AValue;
-    if Assigned(Parent) and (Parent.Width > 0) and (Parent.Height > 0) then Parent.UpdateLayout();
+    if Assigned(Parent) and (Parent.Width > 0) and (Parent.Height > 0) then Parent.MarkLayoutDirty();
   end;
 end;
 
@@ -806,7 +813,7 @@ begin
   if FGridColSpan <> AValue then
   begin
     FGridColSpan := AValue;
-    if Assigned(Parent) and (Parent.Width > 0) and (Parent.Height > 0) then Parent.UpdateLayout();
+    if Assigned(Parent) and (Parent.Width > 0) and (Parent.Height > 0) then Parent.MarkLayoutDirty();
   end;
 end;
 
@@ -816,7 +823,7 @@ begin
   if FGridRowSpan <> AValue then
   begin
     FGridRowSpan := AValue;
-    if Assigned(Parent) and (Parent.Width > 0) and (Parent.Height > 0) then Parent.UpdateLayout();
+    if Assigned(Parent) and (Parent.Width > 0) and (Parent.Height > 0) then Parent.MarkLayoutDirty();
   end;
 end;
 
@@ -828,7 +835,7 @@ begin
   FGridRow := ARow;
   FGridColSpan := AColSpan;
   FGridRowSpan := ARowSpan;
-  if Assigned(Parent) and (Parent.Width > 0) and (Parent.Height > 0) then Parent.UpdateLayout();
+  if Assigned(Parent) and (Parent.Width > 0) and (Parent.Height > 0) then Parent.MarkLayoutDirty();
 end;
 
 procedure TFtWidget.SetBounds(AX, AY, AW, AH: Int32);
@@ -841,7 +848,7 @@ begin
   Width := AW;
   Height := AH;
   if sizeChanged then
-    UpdateLayout();
+    MarkLayoutDirty();
   Invalidate();
 end;
 
@@ -878,7 +885,7 @@ begin
     Invalidate();
 
   if Assigned(Parent) and (Parent.Width > 0) and (Parent.Height > 0) then
-    Parent.UpdateLayout();
+    Parent.MarkLayoutDirty();
 end;
 
 function TFtWidget.IsShowing(): Boolean;
@@ -890,10 +897,41 @@ begin
     Result := True;
 end;
 
+procedure TFtWidget.BeginLayoutUpdate();
+begin
+  Inc(FLayoutUpdateDepth);
+end;
+
+procedure TFtWidget.EndLayoutUpdate();
+begin
+  if FLayoutUpdateDepth > 0 then
+  begin
+    Dec(FLayoutUpdateDepth);
+    if (FLayoutUpdateDepth = 0) and FLayoutDirty then
+    begin
+      FLayoutDirty := False;
+      UpdateLayout();
+    end;
+  end;
+end;
+
+procedure TFtWidget.MarkLayoutDirty();
+begin
+  if FLayoutUpdateDepth > 0 then
+    FLayoutDirty := True
+  else
+    UpdateLayout();
+end;
+
 procedure TFtWidget.UpdateLayout();
 var
   i: Int32;
 begin
+  if FLayoutUpdateDepth > 0 then
+  begin
+    FLayoutDirty := True;
+    Exit;
+  end;
   if Assigned(Children) then
     for i := 0 to Children.Count - 1 do
       TFtWidget(Children[i]).UpdateLayout();

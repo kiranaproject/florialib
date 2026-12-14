@@ -505,115 +505,233 @@ end;
 // Intersections
 // ---------------------------------------------------------------------------
 
-// Splits ASeg at any point where another segment crosses or touches it, and at
-// any vertex of another segment that lies on it. Appends the pieces.
-procedure SplitSegment(const ASeg: TSegment;
-  const AAll: TSegmentArray; AOwnIndex: Int32;
-  var AOutput: TSegmentArray; var AOutputCount: Int32);
-var
-  Params: array of Float64;
-  I, J, Count: Int32;
-  P, Q, R, S: TGridPt;
-  Denom, T, U: Float64;
-  Tmp: Float64;
+type
+  TSegSweepEntry = record
+    Idx  : Int32;
+    MinX : Int64;
+    MaxX : Int64;
+    MinY : Int64;
+    MaxY : Int64;
+  end;
 
-  procedure AddParam(AValue: Float64);
-  var
-    K: Int32;
-  begin
-    if (AValue < -1e-12) or (AValue > 1 + 1e-12) then
+  TParamBucket = record
+    Count  : Int32;
+    Cap    : Int32;
+    Values : array of Float64;
+  end;
+
+procedure AddInteriorParam(var ABucket: TParamBucket; AValue: Float64);
+var
+  K, NewCap: Int32;
+begin
+  if (AValue < 1e-9) or (AValue > 1.0 - 1e-9) then
+    Exit;
+  for K := 0 to ABucket.Count - 1 do
+    if Abs(ABucket.Values[K] - AValue) < 1e-9 then
       Exit;
-    AValue := Min(1.0, Max(0.0, AValue));
-    for K := 0 to Count - 1 do
-      if Abs(Params[K] - AValue) < 1e-9 then
-        Exit;
-    SetLength(Params, Count + 1);
-    Params[Count] := AValue;
-    Inc(Count);
+  if ABucket.Count >= ABucket.Cap then
+  begin
+    if ABucket.Cap = 0 then NewCap := 4 else NewCap := ABucket.Cap * 2;
+    ABucket.Cap := NewCap;
+    SetLength(ABucket.Values, NewCap);
+  end;
+  ABucket.Values[ABucket.Count] := AValue;
+  Inc(ABucket.Count);
+end;
+
+procedure SortSweepEntries(var AEntries: array of TSegSweepEntry; ALo, AHi: Int32);
+var
+  I, J: Int32;
+  Pivot: Int64;
+  Tmp: TSegSweepEntry;
+begin
+  while ALo < AHi do
+  begin
+    Pivot := AEntries[(ALo + AHi) div 2].MinY;
+    I := ALo;
+    J := AHi;
+    repeat
+      while AEntries[I].MinY < Pivot do Inc(I);
+      while AEntries[J].MinY > Pivot do Dec(J);
+      if I <= J then
+      begin
+        Tmp := AEntries[I];
+        AEntries[I] := AEntries[J];
+        AEntries[J] := Tmp;
+        Inc(I);
+        Dec(J);
+      end;
+    until I > J;
+    if ALo < J then
+      SortSweepEntries(AEntries, ALo, J);
+    ALo := I;
+  end;
+end;
+
+procedure SplitAllSegments(const AAll: TSegmentArray;
+  var AOutput: TSegmentArray; out AOutputCount: Int32);
+var
+  N, K, M, I, J, PCnt: Int32;
+  Entries: array of TSegSweepEntry;
+  Buckets: array of TParamBucket;
+  EK, EM: TSegSweepEntry;
+  P, Q, R, S: TGridPt;
+  DX1, DY1, DX2, DY2, RXPX, RYPY, Denom, T, U, Tmp: Float64;
+  PrevT, CurT: Float64;
+  PrevX, PrevY, CurX, CurY: Int64;
+
+  procedure EmitSeg(const AX1, AY1, AX2, AY2: Int64);
+  begin
+    if AOutputCount >= Length(AOutput) then
+      SetLength(AOutput, Max(16, Length(AOutput) * 2));
+    AOutput[AOutputCount].A.X := AX1;
+    AOutput[AOutputCount].A.Y := AY1;
+    AOutput[AOutputCount].B.X := AX2;
+    AOutput[AOutputCount].B.Y := AY2;
+    Inc(AOutputCount);
   end;
 
 begin
-  P := ASeg.A;
-  Q := ASeg.B;
-  SetLength(Params, 2);
-  Params[0] := 0.0;
-  Params[1] := 1.0;
-  Count := 2;
+  AOutputCount := 0;
+  N := Length(AAll);
+  if N = 0 then Exit;
 
-  for I := 0 to High(AAll) do
+  SetLength(Entries, N);
+  SetLength(Buckets, N);
+  for I := 0 to N - 1 do
   begin
-    if I = AOwnIndex then
-      Continue;
+    P := AAll[I].A;
+    Q := AAll[I].B;
+    Entries[I].Idx := I;
+    if P.X < Q.X then begin Entries[I].MinX := P.X; Entries[I].MaxX := Q.X; end
+    else begin Entries[I].MinX := Q.X; Entries[I].MaxX := P.X; end;
+    if P.Y < Q.Y then begin Entries[I].MinY := P.Y; Entries[I].MaxY := Q.Y; end
+    else begin Entries[I].MinY := Q.Y; Entries[I].MaxY := P.Y; end;
+    Buckets[I].Count := 0;
+    Buckets[I].Cap := 0;
+    SetLength(Buckets[I].Values, 0);
+  end;
 
-    R := AAll[I].A;
-    S := AAll[I].B;
+  if N > 1 then
+    SortSweepEntries(Entries, 0, N - 1);
 
-    // Quick reject: disjoint bounding boxes cannot intersect, and this test is
-    // four integer comparisons against a division, a multiply and two divides
-    // below. On path data the great majority of pairs are rejected here.
-    if (Max(P.X, Q.X) < Min(R.X, S.X)) or (Min(P.X, Q.X) > Max(R.X, S.X)) or
-       (Max(P.Y, Q.Y) < Min(R.Y, S.Y)) or (Min(P.Y, Q.Y) > Max(R.Y, S.Y)) then
-      Continue;
+  for K := 0 to N - 1 do
+  begin
+    EK := Entries[K];
+    P := AAll[EK.Idx].A;
+    Q := AAll[EK.Idx].B;
+    DX1 := Float64(Q.X - P.X);
+    DY1 := Float64(Q.Y - P.Y);
 
-    Denom := (Q.X - P.X) * (S.Y - R.Y) - (Q.Y - P.Y) * (S.X - R.X);
-    if Abs(Denom) < 1e-12 then
+    for M := K + 1 to N - 1 do
     begin
-      // Parallel. Still split at any endpoint of the other segment that lies
-      // on this one, which covers collinear overlaps.
-      if Abs((R.X - P.X) * (Q.Y - P.Y) - (R.Y - P.Y) * (Q.X - P.X)) < 1e-9 then
+      EM := Entries[M];
+      if EM.MinY > EK.MaxY then
+        Break;
+      if (EK.MaxX < EM.MinX) or (EK.MinX > EM.MaxX) then
+        Continue;
+
+      R := AAll[EM.Idx].A;
+      S := AAll[EM.Idx].B;
+      DX2 := Float64(S.X - R.X);
+      DY2 := Float64(S.Y - R.Y);
+      RXPX := Float64(R.X - P.X);
+      RYPY := Float64(R.Y - P.Y);
+
+      Denom := DX1 * DY2 - DY1 * DX2;
+      if Abs(Denom) < 1e-12 then
       begin
-        if (Q.X <> P.X) then
+        if Abs(RXPX * DY1 - RYPY * DX1) < 1e-9 then
         begin
-          AddParam((R.X - P.X) / (Q.X - P.X));
-          AddParam((S.X - P.X) / (Q.X - P.X));
-        end
-        else if (Q.Y <> P.Y) then
-        begin
-          AddParam((R.Y - P.Y) / (Q.Y - P.Y));
-          AddParam((S.Y - P.Y) / (Q.Y - P.Y));
+          if DX1 <> 0.0 then
+          begin
+            AddInteriorParam(Buckets[EK.Idx], RXPX / DX1);
+            AddInteriorParam(Buckets[EK.Idx], Float64(S.X - P.X) / DX1);
+          end
+          else if DY1 <> 0.0 then
+          begin
+            AddInteriorParam(Buckets[EK.Idx], RYPY / DY1);
+            AddInteriorParam(Buckets[EK.Idx], Float64(S.Y - P.Y) / DY1);
+          end;
         end;
+        if Abs((-RXPX) * DY2 - (-RYPY) * DX2) < 1e-9 then
+        begin
+          if DX2 <> 0.0 then
+          begin
+            AddInteriorParam(Buckets[EM.Idx], (-RXPX) / DX2);
+            AddInteriorParam(Buckets[EM.Idx], Float64(Q.X - R.X) / DX2);
+          end
+          else if DY2 <> 0.0 then
+          begin
+            AddInteriorParam(Buckets[EM.Idx], (-RYPY) / DY2);
+            AddInteriorParam(Buckets[EM.Idx], Float64(Q.Y - R.Y) / DY2);
+          end;
+        end;
+        Continue;
       end;
-      Continue;
+
+      T := (RXPX * DY2 - RYPY * DX2) / Denom;
+      if (T < -1e-12) or (T > 1.0 + 1e-12) then
+        Continue;
+      U := (RXPX * DY1 - RYPY * DX1) / Denom;
+      if (U < -1e-12) or (U > 1.0 + 1e-12) then
+        Continue;
+
+      AddInteriorParam(Buckets[EK.Idx], T);
+      AddInteriorParam(Buckets[EM.Idx], U);
     end;
-
-    T := ((R.X - P.X) * (S.Y - R.Y) - (R.Y - P.Y) * (S.X - R.X)) / Denom;
-    U := ((R.X - P.X) * (Q.Y - P.Y) - (R.Y - P.Y) * (Q.X - P.X)) / Denom;
-
-    if (T < -1e-12) or (T > 1 + 1e-12) then
-      Continue;
-    if (U < -1e-12) or (U > 1 + 1e-12) then
-      Continue;
-
-    AddParam(T);
   end;
 
-  // Sort parameters so pieces come out in order along the segment.
-  for I := 1 to Count - 1 do
+  for I := 0 to N - 1 do
   begin
-    Tmp := Params[I];
-    J := I - 1;
-    while (J >= 0) and (Params[J] > Tmp) do
+    PCnt := Buckets[I].Count;
+    if PCnt = 0 then
     begin
-      Params[J + 1] := Params[J];
-      Dec(J);
-    end;
-    Params[J + 1] := Tmp;
-  end;
-
-  for I := 0 to Count - 2 do
-  begin
-    if Abs(Params[I + 1] - Params[I]) < 1e-12 then
+      EmitSeg(AAll[I].A.X, AAll[I].A.Y, AAll[I].B.X, AAll[I].B.Y);
       Continue;
+    end;
 
-    if AOutputCount >= Length(AOutput) then
-      SetLength(AOutput, Max(16, Length(AOutput) * 2));
+    // Sort interior parameters
+    for K := 1 to PCnt - 1 do
+    begin
+      Tmp := Buckets[I].Values[K];
+      J := K - 1;
+      while (J >= 0) and (Buckets[I].Values[J] > Tmp) do
+      begin
+        Buckets[I].Values[J + 1] := Buckets[I].Values[J];
+        Dec(J);
+      end;
+      Buckets[I].Values[J + 1] := Tmp;
+    end;
 
-    AOutput[AOutputCount].A.X := Round(P.X + (Q.X - P.X) * Params[I]);
-    AOutput[AOutputCount].A.Y := Round(P.Y + (Q.Y - P.Y) * Params[I]);
-    AOutput[AOutputCount].B.X := Round(P.X + (Q.X - P.X) * Params[I + 1]);
-    AOutput[AOutputCount].B.Y := Round(P.Y + (Q.Y - P.Y) * Params[I + 1]);
-    Inc(AOutputCount);
+    P := AAll[I].A;
+    Q := AAll[I].B;
+    DX1 := Float64(Q.X - P.X);
+    DY1 := Float64(Q.Y - P.Y);
+
+    PrevT := 0.0;
+    PrevX := P.X;
+    PrevY := P.Y;
+    for K := 0 to PCnt - 1 do
+    begin
+      CurT := Buckets[I].Values[K];
+      if CurT - PrevT >= 1e-12 then
+      begin
+        CurX := Round(P.X + DX1 * CurT);
+        CurY := Round(P.Y + DY1 * CurT);
+        EmitSeg(PrevX, PrevY, CurX, CurY);
+        PrevX := CurX;
+        PrevY := CurY;
+      end;
+      PrevT := CurT;
+    end;
+    if 1.0 - PrevT >= 1e-12 then
+      EmitSeg(PrevX, PrevY, Q.X, Q.Y);
+    SetLength(Buckets[I].Values, 0);
   end;
+
+  SetLength(Buckets, 0);
+  SetLength(Entries, 0);
 end;
 
 // ---------------------------------------------------------------------------
@@ -1012,11 +1130,9 @@ begin
 
   SetLength(AllSegments, SplitCount);
 
-  // Split at every intersection.
+  // Split at every intersection via Y-sweep broadphase.
   SetLength(SplitSegments, Max(16, SplitCount * 2));
-  SplitCount := 0;
-  for I := 0 to High(AllSegments) do
-    SplitSegment(AllSegments[I], AllSegments, I, SplitSegments, SplitCount);
+  SplitAllSegments(AllSegments, SplitSegments, SplitCount);
   SetLength(SplitSegments, SplitCount);
 
   // Classify each piece and keep the ones on the result boundary.

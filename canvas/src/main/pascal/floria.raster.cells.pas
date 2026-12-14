@@ -44,6 +44,7 @@ type
     FSortedCells  : array of PFloriaRasterCell;
     FRowOffsets   : array of Int32; // Start index in FSortedCells per (Y - FMinY)
     FRowCounts    : array of Int32;
+    FWritePos     : array of Int32;
 
     procedure AppendCell(const AX, AY, ACover, AArea: Int32); inline;
     procedure RenderHLine(const EY, X1: Int32; Y1: Int32; const X2, Y2: Int32);
@@ -102,6 +103,7 @@ begin
   SetLength(FSortedCells, 0);
   SetLength(FRowOffsets, 0);
   SetLength(FRowCounts, 0);
+  SetLength(FWritePos, 0);
   inherited Destroy();
 end;
 
@@ -508,8 +510,7 @@ end;
 
 procedure TFloriaRasterizerCells.SortCells();
 var
-  RowCount, I, RowIdx, Offset, StartIdx, Count: Int32;
-  WritePos: array of Int32;
+  RowCount, I, RowIdx, Offset, StartIdx, Count, NewCap: Int32;
 begin
   if FSorted then Exit;
   if FHasSubpath then ClosePolygon();
@@ -521,10 +522,20 @@ begin
   end;
 
   RowCount := FMaxY - FMinY + 1;
-  SetLength(FRowCounts, RowCount);
-  SetLength(FRowOffsets, RowCount);
-  SetLength(WritePos, RowCount);
-  SetLength(FSortedCells, FCellCount);
+  if RowCount > Length(FRowCounts) then
+  begin
+    NewCap := Length(FRowCounts) * 2;
+    if NewCap < RowCount then NewCap := RowCount;
+    SetLength(FRowCounts, NewCap);
+    SetLength(FRowOffsets, NewCap);
+    SetLength(FWritePos, NewCap);
+  end;
+  if FCellCount > Length(FSortedCells) then
+  begin
+    NewCap := Length(FSortedCells) * 2;
+    if NewCap < FCellCount then NewCap := FCellCount;
+    SetLength(FSortedCells, NewCap);
+  end;
 
   FillByte(FRowCounts[0], RowCount * SizeOf(Int32), 0);
   for I := 0 to FCellCount - 1 do
@@ -534,15 +545,15 @@ begin
   for RowIdx := 0 to RowCount - 1 do
   begin
     FRowOffsets[RowIdx] := Offset;
-    WritePos[RowIdx] := Offset;
+    FWritePos[RowIdx] := Offset;
     Inc(Offset, FRowCounts[RowIdx]);
   end;
 
   for I := 0 to FCellCount - 1 do
   begin
     RowIdx := FCells[I].Y - FMinY;
-    FSortedCells[WritePos[RowIdx]] := @FCells[I];
-    Inc(WritePos[RowIdx]);
+    FSortedCells[FWritePos[RowIdx]] := @FCells[I];
+    Inc(FWritePos[RowIdx]);
   end;
 
   for RowIdx := 0 to RowCount - 1 do

@@ -66,6 +66,12 @@ case "${TARGET}" in
   tools)
     build_tools
     ;;
+  bench)
+    echo "==> Compiling and running tools/bench..."
+    shift 1 || true
+    (cd tools/bench && pasbuild compile --compiler "${BLAISE_BIN}")
+    ./bin/floria_bench "$@"
+    ;;
   install)
     generate_toolkit_res
     echo "==> Installing to local Pasbuild repository..."
@@ -84,7 +90,7 @@ case "${TARGET}" in
     ;;
   *)
     echo "Error: unknown target '${TARGET}'." >&2
-    echo "Usage: ./build.sh [blaise|test|install|tools|clean|res]" >&2
+    echo "Usage: ./build.sh [blaise|test|install|tools|bench|clean|res]" >&2
     exit 2
     ;;
 esac
