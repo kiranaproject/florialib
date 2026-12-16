@@ -1,6 +1,6 @@
 # XML Subsystem Guide
 
-The `florialib` XML subsystem is a modular, zero-dependency, high-performance XML 1.0 parser and Document Object Model (DOM) engine written in Free Pascal (`{$mode objfpc}`). It is designed as the foundational markup layer for SVG vector graphics, declarative UI layouts, and structured data configuration.
+The `florialib` XML subsystem (`dom/`) is a zero-dependency XML 1.0 parser and Document Object Model (DOM) engine written in Blaise Object Pascal. It provides the markup layer for SVG vector graphics and structured configuration.
 
 ```
 Floria.XML.Types       (Tokens, token kinds, position tracking, entity encoding/decoding)
@@ -45,7 +45,7 @@ begin
     WriteLn('Root element: ', Svg.TagName);
     WriteLn('Width: ', Svg.GetAttribute('width'));
   finally
-    Doc.Free();
+    Doc := nil;
   end;
 end;
 ```
@@ -57,7 +57,7 @@ Doc := TXMLParser.ParseFile('/path/to/vector_icon.svg');
 try
   // Work with Doc...
 finally
-  Doc.Free();
+  Doc := nil;
 end;
 ```
 
@@ -85,10 +85,10 @@ begin
     try
       WriteLn('Total paths: ', Paths.Count);
     finally
-      Paths.Free();
+      Paths := nil;
     end;
   finally
-    Doc.Free();
+    Doc := nil;
   end;
 end;
 ```
@@ -112,7 +112,7 @@ end;
 
 ## 4. Integration with `Floria.CSS`
 
-`TXMLElement` implements the **`ICSSElement`** interface from `Floria.CSS.Cascade`. This enables any XML element tree (such as an SVG document) to be queried, matched, and styled by the Floria CSS cascade engine!
+`TXMLElement` implements the **`ICSSElement`** interface from `Floria.CSS.Cascade`. This enables any XML element tree (such as an SVG document) to be queried, matched, and styled by the Floria CSS cascade engine.
 
 ```pascal
 uses
@@ -140,13 +140,13 @@ begin
         if Style.HasProperty(cpiBackgroundColor) then
           WriteLn('Resolved fill color: ', Style.GetDeclaration(cpiBackgroundColor).Value.Color.ToHex());
       finally
-        Style.Free();
+        Style := nil;
       end;
     finally
-      Resolver.Free();
+      Resolver := nil;
     end;
   finally
-    Doc.Free();
+    Doc := nil;
   end;
 end;
 ```
@@ -159,7 +159,7 @@ Any DOM node or document can be serialized back to standards-compliant XML text:
 
 ```pascal
 var
-  XmlOutput: AnsiString;
+  XmlOutput: string;
 begin
   // Save with XML declaration prolog
   XmlOutput := Doc.SaveToString(True);

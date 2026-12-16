@@ -91,11 +91,11 @@ Fnv := FNV1a_64(@Buffer[0], Length(Buffer));
 H128 := MurmurHash3_128(@Buffer[0], Length(Buffer), 0);
 ```
 
-`Crc` and `Adler` are `Cardinal`, `Fnv` is `QWord`, and `H128` is a `THash128`
+`Crc` and `Adler` are `UInt32`, `Fnv` is `UInt64`, and `H128` is a `THash128`
 record. Use `H128.ToString()` for a hexadecimal representation.
 
-The `*Stream` helpers accept a `TStream` and an optional byte count
-(`-1` means read to the end). The `*Str` helpers operate on `AnsiString`.
+The `*Stream` helpers accept a `TInputStream` and an optional byte count
+(`-1` means read to the end). The `*Str` helpers operate on `string`.
 
 ---
 
@@ -108,10 +108,10 @@ Use [`Floria.Hash.CRC`](../core/src/main/pascal/floria.hash.crc.pas) and
 
 ## 4. Tests
 
-`src/test/pascal/floria.compression.test.pas` and
-`src/test/pascal/floria.hash.test.pas` cover known vectors, round-trips, stream
-helpers, and corruption handling. Run them with:
+`core/src/test/pascal/floria.compression.test.pas` and
+`core/src/test/pascal/floria.hash.test.pas` cover known vectors, round-trips,
+stream helpers, and corruption handling. Run them with:
 
 ```bash
-pasbuild test -p pic
+pasbuild test -m floria-core --compiler ~/.local/bin/blaise
 ```

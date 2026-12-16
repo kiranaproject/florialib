@@ -69,9 +69,9 @@ The engine supports two distinct outputs depending on your rendering pipeline:
 ## 3. Dynamic HarfBuzz Text Shaping (`Floria.Text.HarfBuzz`)
 
 ### 3.1 Zero Hard Binary Dependencies
-`Floria.Text.HarfBuzz` uses FPC's `dynlibs` to safely load `libharfbuzz.so.0` on Linux (or `.dylib` / `.dll` on other platforms) at runtime:
+`Floria.Text.HarfBuzz` uses [`Floria.DynLib`](../core/src/main/pascal/floria.dynlib.pas) to load `libharfbuzz.so.0` on Linux at runtime:
 - If HarfBuzz is installed on the host system: full OpenType layout is enabled (`GSUB` ligatures, `GPOS` kerning, Arabic cursive joining, Indic conjuncts, Thai mark positioning).
-- If HarfBuzz is absent: the unit seamlessly falls back to `FallbackSimpleShape` (1:1 character-to-advance mapping) without crashes or missing library errors.
+- If HarfBuzz is absent: the unit falls back to `FallbackSimpleShape` (1:1 character-to-advance mapping) without crashes or missing library errors.
 
 ### 3.2 High-Level API
 
@@ -82,7 +82,7 @@ uses
 var
   Fnt: TFloriaFont;
   Run: TFloriaShapedRun;
-  TotalWidth: Double;
+  TotalWidth: Float64;
 begin
   Fnt := FloriaFontManager().GetFont('Sans-12');
 
@@ -104,12 +104,12 @@ Each shaped glyph contains device-pixel-ready positioning:
 ```pascal
 type
   TFloriaShapedGlyph = record
-    GlyphIndex : Cardinal; // Font glyph index for rendering
-    Cluster    : Cardinal; // Source character byte index
-    XAdvance   : Double;   // Horizontal advance (px)
-    YAdvance   : Double;   // Vertical advance (px)
-    XOffset    : Double;   // Horizontal placement offset (px)
-    YOffset    : Double;   // Vertical placement offset (px)
+    GlyphIndex : UInt32;  // Font glyph index for rendering
+    Cluster    : UInt32;  // Source character byte index
+    XAdvance   : Float64; // Horizontal advance (px)
+    YAdvance   : Float64; // Vertical advance (px)
+    XOffset    : Float64; // Horizontal placement offset (px)
+    YOffset    : Float64; // Vertical placement offset (px)
   end;
   TFloriaShapedRun = array of TFloriaShapedGlyph;
 ```
@@ -148,7 +148,7 @@ begin
 
     Paragraph := Builder.Build();
   finally
-    Builder.Free();
+    Builder := nil;
   end;
 
   try
@@ -158,7 +158,7 @@ begin
     // Direct canvas painting
     Paragraph.Paint(Canvas, 20.0, 40.0);
   finally
-    Paragraph.Free();
+    Paragraph := nil;
   end;
 end;
 ```

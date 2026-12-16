@@ -1,14 +1,27 @@
 # pathbench
 
-Measures the first-party path engine: booleans, offsetting, and simplification
-across a range of geometry sizes.
+Historical standalone scaling harness for the first-party path engine: booleans,
+offsetting, and simplification across a range of geometry sizes.
 
 The engine was written for correctness first. This tool exists to check the
 performance assumption that went with it rather than leaving it untested.
 
+> [!NOTE]
+> For active Blaise Compiler benchmarking (including the `PathOps_800v` suite),
+> run `./build.sh bench --suite path` (`tools/bench`). `pathbench.pas` dates
+> from the monolithic FPC layout prior to splitting `core/` and `path/`.
+
 ## Build and run
 
-From the repository root:
+Under the modular Blaise layout, the path units live in `core/target/` and
+`path/target/`, and active measurements run through the unified PasBuild runner:
+
+```bash
+./build.sh bench --suite path
+```
+
+Legacy standalone FPC invocation (historical reference for the table below,
+targeting the earlier monolithic `target/units` output):
 
 ```bash
 mkdir -p target/tools
@@ -19,8 +32,8 @@ fpc -Fu"$PWD/target/units" \
 ./target/tools/pathbench
 ```
 
-Build with `-O2`. Comparing an optimised engine against unoptimised benchmark
-harness code measures the wrong thing.
+Build with optimization enabled when comparing harnesses. Comparing an optimised
+engine against unoptimised harness code measures the wrong thing.
 
 ## Method
 
@@ -68,7 +81,7 @@ Recorded on x86-64 Linux, FPC 3.2.3, `-O2`. Times in ms.
 | Self-union (rings) | – | 936 (12800 v) | 15563 (51200 v) | 16.6x |
 
 Roughly **6x faster** overall, with identical output: the golden corpus in
-`floria.path.golden.data.pas` passed unchanged after every change.
+`path/src/test/pascal/floria.path.golden.data.pas` passed unchanged after every change.
 
 ## What was slow, and what fixed it
 
@@ -94,20 +107,16 @@ A fourth, subtler term was found afterwards: candidate segments were
 deduplicated against everything already kept, another O(n²). Deduplication is
 now a sort and a single adjacent-duplicate pass.
 
-## What is still quadratic
+## Sweep-line broadphase follow-up
 
-Splitting compares every segment against every other segment. Bounding-box
-rejection makes each comparison cheap, but the pair count is still O(n²), and
-that is now the dominant cost — visible as the remaining ~3.7x scaling.
+Splitting previously compared every segment against every other segment. Bounding-box
+rejection made each comparison cheap, while pair count remained O(n²) (~3.7x scaling).
 
-The fix is a classic sweep-line broadphase: sort events by X, maintain an active
-set, and test each segment only against segments whose X range overlaps. That
-turns pair generation into O(n log n + k) for k overlapping pairs. It is a
-contained change — `SplitSegment` already takes the candidate set implicitly as
-"all segments", so it only needs an explicit candidate list.
-
-Not done yet because it was out of scope for a first benchmark, and because the
-current numbers are adequate for the intended use (see below).
+`FloriaBooleanOp` in `path/src/main/pascal/floria.path.engine.boolean.pas` now
+uses `SplitAllSegments`, a `MinY`-sorted pairwise sweep broadphase that computes
+both `T` and `U` intersection parameters once per overlapping pair and allocates
+parameter storage only for segments with interior splits. That optimization is
+measured by `./build.sh bench --suite path` (`PathOps_800v`).
 
 ## Reading the numbers
 

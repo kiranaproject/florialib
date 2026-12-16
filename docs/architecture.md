@@ -63,7 +63,8 @@ The repository is structured as a multi-module PasBuild aggregator
 `floria-core` (`core/`), `floria-path` (`path/`), `floria-image` (`image/`),
 `floria-dom` (`dom/`), `floria-text` (`text/`), `floria-canvas` (`canvas/`),
 `floria-svg` (`svg/`), `floria-gpu` (`gpu/`), `floria-xcb` (`xcb/`),
-`floria-toolkit` (`toolkit/`), and `floria-ftml` (`ftml/`), alongside `tools/ftml-embed`.
+`floria-toolkit` (`toolkit/`), and `floria-ftml` (`ftml/`), alongside
+`tools/ftml-embed` and `tools/bench`.
 
 ---
 
@@ -117,7 +118,7 @@ GPU pipeline, and text layout depend on this unit — never on a clipping engine
 for basic geometry.
 
 Keep `TPointD` and `TRectD` field names and order stable: existing code relies
-on positional construction and on `FillChar` zero-initialization of records that
+on positional construction and on `FillByte` zero-initialization of records that
 embed them.
 
 ### Path engine
@@ -129,23 +130,28 @@ booleans (`Floria.Path.Engine.Boolean`), offsetting
 
 The library previously vendored a Pascal port of Angus Johnson's Clipper2.
 That port has been removed; no third-party source remains. Behaviour is pinned
-by the golden corpus (`src/test/pascal/floria.path.golden.data.pas`), whose
+by the golden corpus (`path/src/test/pascal/floria.path.golden.data.pas`), whose
 expected values were captured from the reference implementation before removal.
 
 ---
 
 ## 6. Memory ownership
 
-- AST and DOM nodes own their children through `TObjectList` instances created
-  with `OwnsObjects = True`. Freeing the root frees the tree.
-- Never add one object instance to two owning lists.
-- `ICSSTokenListener` and `IFloriaDisplayListReceiver` implementations manage
-  their own lifetime; the library's base classes return `-1` from
-  `_AddRef`/`_Release` to disable reference-count auto-free.
+- `florialib` targets the **Blaise Compiler (`0.16.0+`)**, which manages class
+  instances with Automatic Reference Counting (ARC). Explicit `.Free()` calls
+  are not used for lifecycle cleanup; drop references with `Obj := nil` when
+  early release is required.
+- Break cyclic object references (for example `Parent` pointers on widgets or
+  DOM nodes) with `[Weak]` fields or explicit child clearing (`:= nil`).
+- AST and DOM nodes store children in `TObjectList` (`OwnsObjects = True`) or
+  generic containers (`TList<T>`). Never insert one instance into two owning
+  collections.
+- `ICSSTokenListener` and `IFloriaDisplayListReceiver` interface implementations
+  use `_AddRef`/`_Release` returning `-1` where non-reference-counted wrapper
+  semantics are required.
 - `TFloriaImage` owns its pixel buffer; images passed to canvas methods remain
   owned by the caller.
-- `TFloriaPicture` owns its operation array and any referenced objects it was
-  constructed with; callers should follow the recorder's ownership rules.
+- `TFloriaPicture` owns its recorded operations and resources.
 
 ---
 
@@ -162,13 +168,22 @@ connection.
 
 ---
 
-## 8. Build outputs
+## 8. Build outputs and versioning
 
-- `target/` contains Pasbuild output, including `target/units` and the test
-  runner.
+- `target/` and `bin/` contain PasBuild outputs (`target/units`, `target/test-units`,
+  compiled runners, and tools) and are excluded from git.
 - `src/main/pascal/lib/` is obsolete and must not be recreated.
-- Compile with the `pic` profile (`-Cg`) when the units will be linked into a
-  shared library.
+- `toolkit/project.xml` retains an empty `pic` profile identifier for CLI
+  compatibility; Blaise builds `florialib` modules directly without separate
+  `-Cg` compiler switches.
+- Blaise resolves unversioned XCB development symlinks (such as `libxcb-icccm.so`)
+  via `LIBRARY_PATH` at link time (`build.sh` prepends
+  `/home/afumi/.local/usr/lib/x86_64-linux-gnu`); dynamic test executables and
+  apps require that directory in `LD_LIBRARY_PATH` when the system lacks
+  unversioned `.so` symlinks.
+- Version numbering uses `major.minor.revision`: `main` tracks odd minor
+  development versions (`0.3.1-SNAPSHOT` in `project.xml`), while release
+  branches use even minor versions (e.g. `0.2.x` on `release/0.2`).
 
 ---
 

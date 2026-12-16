@@ -1,5 +1,11 @@
 # First-Party CPU Rasterizer and AggPas Removal Roadmap
 
+> [!NOTE]
+> Status: Completed. `fpgui-framework` and all `agg_*` imports have been removed
+> across `florialib` and consolidated modules, replaced by `Floria.Raster.*`,
+> `Floria.Font.FreeType`, `Floria.Canvas.CPU`, and `Floria.DynLib`. This
+> invariant is enforced by `scripts/check-repo.py`.
+
 This specification defines the engineering plan to replace the `fpgui-framework` (`extras/aggpas`) dependency in `florialib` and `floria-toolkit` with first-party pure Object Pascal CPU rendering units (`Floria.Raster.*`, `Floria.Font.FreeType`, and `Floria.Canvas.CPU`).
 
 ---

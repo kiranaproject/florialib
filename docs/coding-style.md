@@ -1,50 +1,52 @@
 # Coding Standards & Contributor Guide
 
-All units and test suites in `florialib` follow strict Object Pascal coding standards shared across the **Floria** project family.
+All units and test suites in `florialib` target the **Blaise Compiler (`0.16.0+`)** and follow shared Object Pascal conventions across the Floria project family.
 
 ---
 
-## 1. Compiler Directives & Dialect
+## 1. Compiler Dialect & Unit Headers
 
-Every unit begins with:
+Every library unit begins with a flat dot-separated unit header and role banner:
 
 ```pascal
 unit Floria.<Subsystem>.<Role>;
 
-{$mode objfpc}{$H+}
-{$modeswitch advancedrecords} // When advanced record methods or static class functions are needed
+interface
 ```
 
-- **Dialect**: `{$mode objfpc}` (Free Pascal object-oriented Pascal mode).
-- **Strings**: `{$H+}` enables long `AnsiString` by default.
-- **Advanced Records**: `{$modeswitch advancedrecords}` enables methods and constructors on `record` types.
+- **Target Compiler**: Blaise Compiler `0.16.0+`. Free Pascal `{$mode objfpc}{$H+}` and `{$modeswitch advancedrecords}` directives are not used.
+- **Static Methods**: Declare static methods on `record` and `class` types with `static` directly, rather than `class function` or `class procedure`.
+- **Standard Numeric & String Types**: Prefer sized/canonical types (`Int32`, `Int64`, `UInt32`, `Float64`, `Byte`, `string`) over legacy `Integer`, `Double`, and `AnsiString`.
+- **Strings**: Strings are 0-based byte sequences (`S[0]` is the first byte; `Pos(Sub, S)` returns `-1` when absent).
 
-Generated bindings (`floria.xcb.*`) are exceptions to this convention. Do not reformat them; keep their regeneration metadata intact.
+Generated bindings (`bindings/src/main/pascal/xcb*.pas`, `x11_keysymdef.pas`) are leaves generated from C headers; keep their regeneration headers intact and do not reformat them.
 
 ---
 
 ## 2. Mandatory Empty Parentheses `()` on Zero-Parameter Routines
 
-To unambiguously distinguish callable routines from fields and properties:
+To distinguish callable routines from fields and properties:
 
 ### 2.1 Routine Declarations
+
 Every zero-parameter `procedure`, `function`, `constructor`, or `destructor` declaration **must** include empty parentheses `()`:
 
 ```pascal
 // Correct
 procedure Invalidate(); virtual;
-function GetChildCount(): Integer;
+function GetChildCount(): Int32;
 constructor Create();
 destructor Destroy(); override;
 
-// Incorrect — do NOT omit parentheses
+// Incorrect: omitting parentheses
 procedure Invalidate;
-function GetChildCount: Integer;
+function GetChildCount: Int32;
 constructor Create;
 destructor Destroy; override;
 ```
 
 ### 2.2 Routine Call Sites
+
 Every call to a zero-parameter routine **must** include empty parentheses `()`:
 
 ```pascal
@@ -54,38 +56,30 @@ try
   Invalidate();
   inherited Destroy();
 finally
-  List.Free();
+  List := nil;
 end;
 
-// Incorrect — do NOT omit parentheses
+// Incorrect: omitting parentheses
 List := TObjectList.Create;
 Invalidate;
 inherited Destroy;
-List.Free;
 ```
 
-*Note: Properties and record fields do not use parentheses: `Btn.Visible := True;`.*
+Properties and record fields do not use parentheses (for example `Btn.Visible := True;`).
 
 ---
 
 ## 3. Comment Conventions
 
-Free Pascal does **not** support nested `{}` block comments. Any `{` or `}` inside a `{ ... }` comment confuses the parser and causes fatal errors.
-
-- **Always use `//` line comments** for inline documentation, code comments, and section dividers.
-- **Use `(* ... *)`** only when writing multi-line block comments that must contain `{}` characters in their text.
-- **Never** write `{ }` comments that contain `{`, `}`, `[`, or `]`.
+- Use `//` line comments for inline documentation, code comments, and section dividers.
+- Avoid `{ ... }` comments containing `{`, `}`, `[`, or `]` characters; use `(* ... *)` if a multi-line comment embeds brace characters.
 
 ```pascal
 // Correct:
 // Section divider comment
 // Simple block with contents: curly-brace or paren block.
 
-// Correct multi-line:
-(* Comment explaining { and } block tokens. *)
-
-// Incorrect:
-{ A block with { or } inside will corrupt the parser }
+(* Multi-line comment explaining { and } block tokens. *)
 ```
 
 ---
@@ -99,36 +93,23 @@ Free Pascal does **not** support nested `{}` block comments. Any `{` or `}` insi
 | **Classes / Records** | PascalCase | `T` prefix | `TCSSColor`, `TCSSStyleBlock` |
 | **Interfaces** | PascalCase | `I` prefix | `ICSSElement`, `ICSSTokenListener` |
 | **Private Fields** | PascalCase | `F` prefix | `FTagName`, `FParent` |
-| **Arguments / Params** | PascalCase | `A` prefix | `const AName: AnsiString` |
-| **Constants** | **ALL_CAPS** | Underscore separated | `MAX_ELEMENTS`, `DEFAULT_DPI` |
+| **Arguments / Params** | PascalCase | `A` prefix | `const AName: string` |
+| **Constants** | `ALL_CAPS` | Underscore separated | `MAX_ELEMENTS`, `DEFAULT_DPI` |
 | **Enum Types** | PascalCase | `T` prefix | `TCSSDisplay`, `TCSSUnit` |
 | **Enum Values** | Mixed | 2–3 letter lowercase prefix | `cdBlock`, `cdFlex`, `cuPx`, `cuAuto` |
-| **Properties** | PascalCase | Maps to `F` field | `property Width: Double read FWidth;` |
-| **Local Variables** | PascalCase | Clear descriptive names | `CurrentNode`, `ParsedColor` |
+| **Properties** | PascalCase | Maps to `F` field | `property Width: Float64 read FWidth;` |
+| **Local Variables** | PascalCase | Descriptive names | `CurrentNode`, `ParsedColor` |
 
 ---
 
-## 5. Memory Ownership & Collections
+## 5. Memory Ownership & Blaise ARC
 
-### `TObjectList` in `Contnrs`
-`TObjectList` in Free Pascal lives in the **`Contnrs`** unit, not `Classes`:
+Under Blaise Automatic Reference Counting (ARC):
 
-```pascal
-uses Classes, Contnrs, SysUtils, ...;
-```
-
-### Cascading Lifetime Hierarchy
-Every composite node or list owns its items:
-
-```pascal
-FChildren := TObjectList.Create(True); // OwnsObjects = True
-```
-
-- When the parent container is freed via `Obj.Free()`, all contained children are freed recursively.
-- Never add the same object instance to multiple owning lists. If an object reference is shared, store it in a non-owning list (`TObjectList.Create(False)`) or as an interface reference.
-
-### Exception-Safe Destruction
-Wrap allocations immediately in `try..finally`:
+- **No `.Free()` calls**: Objects are deallocated automatically when their last strong reference leaves scope or is set to `nil` (`Obj := nil;`).
+- **Break Retain Cycles**: Store parent back-references (such as `Parent` fields on widgets, DOM nodes, or bindings) with `[Weak]`, or explicitly clear child lists during `Destroy()`.
+- **Collections**: `TObjectList` (`Contnrs`) with `OwnsObjects = True` and generic `TList<T>` / `TDictionary<K, V>` manage element lifetimes cleanly. Never store one object instance in two independent owning lists.
+- **Dynamic Arrays**: Clear dynamic arrays stored in long-lived instances inside `Destroy()` with `SetLength(FArr, 0)`.
 
 ```pascal
 List := TStringList.Create();
@@ -136,44 +117,53 @@ try
   PopulateList(List);
   ProcessList(List);
 finally
-  List.Free();
+  List := nil;
 end;
 ```
 
 ---
 
-## 6. Testing & Pasbuild Workflow
+## 6. Compile-Time Resources
+
+- Prefer generated Pascal resource units (`scripts/generate-toolkit-resources.py`, `tools/ftml-embed --out <unit.pas>`) or Blaise `{$EMBED 'path'}` / `{$EMBEDSTR 'path'}` directives instead of FPC binary `.res` archives.
+
+---
+
+## 7. Testing & PasBuild Workflow
 
 ### Dependencies
-- **Zero external Pascal package dependencies**: All CPU vector rendering, path boolean/offset operations, and FreeType dynamic bindings live inside `florialib`. Do not add `fpgui-framework` or standalone AggPas dependencies.
 
-### Running Tests
-Execute the entire test suite with plain text reporting and Position-Independent Code enabled:
+Core `florialib` modules (`bindings/` through `toolkit/`) have zero external Pascal package dependencies. Optional `ftml/` (`floria-ftml`) depends on `floriajs` installed in `~/.pasbuild/repository/`.
 
-```bash
-pasbuild test -p pic
-```
-
-The `pic` profile adds `-Cg`. It is required when the compiled units will be linked into downstream shared libraries.
-
-### Installing to Local Repository
-Publish compiled units so dependent projects (e.g. `floria-toolkit`) can link against `florialib`:
+### Commands
 
 ```bash
-pasbuild install -p pic
+# Repository checks (unit headers, doc links, clean dependency policy)
+python3 scripts/check-repo.py
+
+# Install all 12 modules and ftml_embed to ~/.pasbuild/repository/
+./build.sh install
+
+# Run all 12 module test suites
+DISPLAY=:0 LD_LIBRARY_PATH="/home/afumi/.local/usr/lib/x86_64-linux-gnu${LD_LIBRARY_PATH:+:${LD_LIBRARY_PATH}}" ./build.sh test
+
+# Run tests on a single module during iteration
+DISPLAY=:0 pasbuild test -m floria-toolkit --compiler ~/.local/bin/blaise
+
+# Run subsystem microbenchmarks
+./build.sh bench --suite all
 ```
 
 ### Adding a New Unit
+
 1. Create `<module>/src/main/pascal/<module>.<role>.pas` (for example `core/src/main/pascal/floria.example.pas`).
-2. Implement using Blaise conventions (`static`, 0-based strings, mandatory `()`).
-3. Create the corresponding test unit in `<module>/src/test/pascal/<module>.<role>.test.pas`.
+2. Follow Blaise conventions (`static`, `Int32`/`Float64`/`string`, 0-based byte strings, mandatory `()`, ARC `:= nil`).
+3. Create the matching test unit in `<module>/src/test/pascal/<module>.<role>.test.pas`.
 4. Register the test class in its `initialization` section:
    ```pascal
    initialization
      RegisterTest(TMyTestSuite);
    end.
    ```
-5. Add the test unit to `<module>/src/test/pascal/TestRunner.pas` `uses` clause.
-6. Run `./build.sh test` and ensure all tests pass.
-7. Run `python3 scripts/check-repo.py` to verify repository consistency.
-8. Run `./build.sh install` to publish the updated units to `~/.pasbuild/repository/`.
+5. Add the unit to `<module>/src/test/pascal/TestRunner.pas`.
+6. Run `./build.sh install`, `DISPLAY=:0 ./build.sh test`, and `python3 scripts/check-repo.py`.

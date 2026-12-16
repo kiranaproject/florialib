@@ -1,8 +1,8 @@
 # XCB & Window Manager Subsystem Guide
 
-`florialib` provides a clean, modern Object Pascal binding suite for **XCB (X C Binding)** and the official X11 client & window manager protocols.
+`florialib` provides an Object Pascal binding suite for **XCB (X C Binding)** (`bindings/`) and X11 client and window manager frameworks (`xcb/`).
 
-Designed specifically to avoid the thread-safety issues, synchronous round-trips, and bloated memory overhead of legacy Xlib, this subsystem provides everything required to create full-featured X11 window managers and high-performance desktop GUI toolkits.
+Designed to avoid synchronous round-trips and Xlib overhead, this subsystem targets X11/XCB window managers and desktop GUI toolkits on Linux.
 
 ---
 
@@ -39,7 +39,7 @@ uses xcb;
 
 var
   Conn       : Pxcb_connection_t;
-  ScreenNum  : LongInt;
+  ScreenNum  : Int32;
   Setup      : Pxcb_setup_t;
   ScreenIter : xcb_screen_iterator_t;
   Screen     : Pxcb_screen_t;
@@ -108,14 +108,14 @@ begin
   if Err <> nil then
   begin
     FreeMem(Err);
-    raise Exception.Create('Another Window Manager is already running!');
+    raise Exception.Create('Another window manager is already running.');
   end;
 end;
 ```
 
 ### Initializing EWMH (`xcb_ewmh`)
 
-Modern desktop environments require Extended Window Manager Hints so pagers, taskbars, and client apps know what features the WM supports:
+Extended Window Manager Hints inform pagers, taskbars, and client applications which window-management features are supported:
 
 ```pascal
 uses xcb, xcb_ewmh;
@@ -148,7 +148,7 @@ procedure SendDeleteWindow(AConn: Pxcb_connection_t; AWindow: xcb_window_t;
 var
   Ev: xcb_client_message_event_t;
 begin
-  FillChar(Ev, SizeOf(Ev), 0);
+  FillByte(Ev, SizeOf(Ev), 0);
   Ev.response_type  := XCB_CLIENT_MESSAGE;
   Ev.format         := 32;
   Ev.window         := AWindow;
@@ -156,7 +156,7 @@ begin
   Ev.data.data32[0] := AWMDeleteWin;
   Ev.data.data32[1] := XCB_CURRENT_TIME;
 
-  xcb_send_event(AConn, 0, AWindow, XCB_EVENT_MASK_NO_EVENT, PAnsiChar(@Ev));
+  xcb_send_event(AConn, 0, AWindow, XCB_EVENT_MASK_NO_EVENT, PChar(@Ev));
   xcb_flush(AConn);
 end;
 ```
@@ -174,7 +174,7 @@ var
   Cookie   : xcb_randr_get_screen_resources_current_cookie_t;
   ResReply : Pxcb_randr_get_screen_resources_current_reply_t;
   Outputs  : Pxcb_randr_output_t;
-  I        : Integer;
+  I        : Int32;
 begin
   Cookie := xcb_randr_get_screen_resources_current(Conn, Screen^.root);
   ResReply := xcb_randr_get_screen_resources_current_reply(Conn, Cookie, nil);

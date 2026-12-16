@@ -40,15 +40,15 @@ Defines the spatial geometry and border insets for client window decoration fram
 ```pascal
 type
   TXCBFrameInsets = record
-    Left   : Integer;
-    Top    : Integer;
-    Right  : Integer;
-    Bottom : Integer;
+    Left   : Int32;
+    Top    : Int32;
+    Right  : Int32;
+    Bottom : Int32;
   end;
 
   TXCBFrameMetrics = record
-    TitlebarHeight : Integer; // Height of the top titlebar (e.g. 24px)
-    BorderWidth    : Integer; // Width of surrounding window border (e.g. 1px)
+    TitlebarHeight : Int32; // Height of the top titlebar (e.g. 24px)
+    BorderWidth    : Int32; // Width of surrounding window border (e.g. 1px)
     Insets         : TXCBFrameInsets; // Total frame insets surrounding the client
   end;
 ```
@@ -91,14 +91,14 @@ The `TXCBWMClient` class represents an actively managed top-level client applica
 ### Properties
 - `ClientWindow`: `xcb_window_t` — The raw client application window ID.
 - `FrameWindow`: `xcb_window_t` — The window manager's reparented container frame.
-- `Title`: `AnsiString` — Synchronized from `_NET_WM_NAME` or `WM_NAME`.
-- `WindowClass`: `AnsiString` — Instance and class names from `WM_CLASS`.
-- `Pid`: `Cardinal` — Process ID from `_NET_WM_PID`.
-- `Desktop`: `Integer` — Virtual desktop index (or `$FFFFFFFF` for sticky).
+- `Title`: `string` — Synchronized from `_NET_WM_NAME` or `WM_NAME`.
+- `WindowClass`: `string` — Instance and class names from `WM_CLASS`.
+- `Pid`: `UInt32` — Process ID from `_NET_WM_PID`.
+- `Desktop`: `Int32` — Virtual desktop index (or `$FFFFFFFF` for sticky).
 - `WindowType`: `TXCBWindowType` — Detected from `_NET_WM_WINDOW_TYPE`.
 - `State`: `TXCBWindowState` — Current state set.
-- `CurrentRect`: `TRect` — Current frame geometry (X, Y, Width, Height).
-- `RestoredRect`: `TRect` — Cached geometry used when unmaximizing or exiting fullscreen.
+- `CurrentRect`: `TXCBRect` — Current frame geometry (X, Y, Width, Height).
+- `RestoredRect`: `TXCBRect` — Cached geometry used when unmaximizing or exiting fullscreen.
 - `SupportsDeleteWindow`: `Boolean` — `True` if `WM_DELETE_WINDOW` protocol is present.
 - `SupportsTakeFocus`: `Boolean` — `True` if `WM_TAKE_FOCUS` protocol is present.
 
@@ -108,9 +108,9 @@ The `TXCBWMClient` class represents an actively managed top-level client applica
 - `procedure Maximize();` / `procedure Restore();` — Toggles maximization, adjusts to available screen workarea, and preserves restored bounds.
 - `procedure Minimize();` — Unmaps the frame and updates state to iconic.
 - `procedure SetFullscreen(const AFullscreen: Boolean);` — Removes decoration insets and expands over the entire display monitor.
-- `procedure Move(const AX, AY: Integer);` — Moves the frame container.
-- `procedure Resize(const AWidth, AHeight: Integer);` — Resizes frame and reposition/resizes child client window according to insets.
-- `procedure SetDesktop(const ADesktopIndex: Integer);` — Moves client between virtual workspaces.
+- `procedure Move(const AX, AY: Int32);` — Moves the frame container.
+- `procedure Resize(const AWidth, AHeight: Int32);` — Resizes frame and reposition/resizes child client window according to insets.
+- `procedure SetDesktop(const ADesktopIndex: Int32);` — Moves client between virtual workspaces.
 
 ---
 
@@ -130,8 +130,8 @@ The `TXCBWMClient` class represents an actively managed top-level client applica
 - **Normal & Dialog Windows**: Reparented into frame windows with configured `TXCBFrameMetrics`.
 
 ### Virtual Desktops / Workspaces
-- `DesktopCount: Integer` — Number of workspaces (advertised via `_NET_NUMBER_OF_DESKTOPS`).
-- `CurrentDesktop: Integer` — Active workspace index (advertised via `_NET_CURRENT_DESKTOP`).
+- `DesktopCount: Int32` — Number of workspaces (advertised via `_NET_NUMBER_OF_DESKTOPS`).
+- `CurrentDesktop: Int32` — Active workspace index (advertised via `_NET_CURRENT_DESKTOP`).
 - `DesktopNames: TStringList` — Workspace names (`_NET_DESKTOP_NAMES`).
 - **Switching Logic**: Unmaps non-sticky clients of the previous desktop and maps clients belonging to the newly selected desktop.
 
@@ -147,14 +147,14 @@ The `TXCBWMClient` class represents an actively managed top-level client applica
   - `DoOnClientUnmapped(const AClient: TXCBWMClient); virtual;`
   - `DoOnClientActivated(const AClient: TXCBWMClient); virtual;`
   - `DoOnClientConfigure(const AClient: TXCBWMClient); virtual;`
-  - `DoOnDesktopChanged(const AOldDesktop, ANewDesktop: Integer); virtual;`
+  - `DoOnDesktopChanged(const AOldDesktop, ANewDesktop: Int32); virtual;`
   - `property OnFramePaint: TXCBFramePaintEvent read ... write ...;`
 
 ---
 
 ## 5. Testing & Verification
 
-### Test Suite (`Floria.XCB.WM.Test.pas`)
+### Test Suite (`xcb/src/test/pascal/floria.xcb.wm.test.pas`)
 - **Offline / Mockable Unit Tests**:
   - Frame metrics and geometry calculations.
   - State machine transitions (maximize, restore, fullscreen, minimize).
@@ -163,5 +163,5 @@ The `TXCBWMClient` class represents an actively managed top-level client applica
 - **Live XCB Integration Tests**:
   - EWMH atom initialization and check window creation (safeguarded when running headless or without `$DISPLAY`).
 - **Workflow Compliance**:
-  - All tests must pass: `pasbuild test` (`E:0 F:0`).
-  - Must install to local repository: `pasbuild install`.
+  - Run `DISPLAY=:0 LD_LIBRARY_PATH="/home/afumi/.local/usr/lib/x86_64-linux-gnu${LD_LIBRARY_PATH:+:${LD_LIBRARY_PATH}}" pasbuild test -m floria-xcb --compiler ~/.local/bin/blaise` (`E:0 F:0`).
+  - Install with `pasbuild install -m floria-xcb --compiler ~/.local/bin/blaise`.

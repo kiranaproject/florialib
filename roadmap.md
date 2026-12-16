@@ -1,12 +1,20 @@
 # Floria Graphics Architecture Roadmap: Evolution Toward Skia-Level Parity
 
+> [!NOTE]
+> Status: Historical architecture roadmap (`2026`). Core milestones described below
+> have since landed: first-party CPU vector rasterization (`Floria.Raster.*`,
+> `Floria.Canvas.CPU`), `Floria.ColorSpace`, `Floria.Raster.Filter`,
+> `Floria.Path.*`, `Floria.Text.Paragraph`, `Floria.DisplayList.*`, and the
+> `Floria.GPU.*` / `Floria.Canvas.GL` pipeline. AggPas (`agg_*`) references in
+> the baseline section reflect the state at initial drafting.
+
 ## 1. Executive Summary & Vision
 
-The objective of this roadmap is to establish a clear, phased engineering strategy to evolve **`florialib`**'s rendering and typography foundations (`Floria.Canvas.*`, `Floria.Font.*`, `Floria.SVG.*`) and **Floria Toolkit (`ft`)** into an industrial-grade 2D graphics engine comparable in capabilities and performance to **Google Skia** (the engine powering Chromium, Android, Flutter, Firefox, and Avalonia).
+The objective of this roadmap is to establish a clear, phased engineering strategy to evolve **`florialib`**'s rendering and typography foundations (`Floria.Canvas.*`, `Floria.Font.*`, `Floria.SVG.*`) and **Floria Toolkit (`floria-toolkit`)** into an industrial-grade 2D graphics engine comparable in capabilities and performance to **Google Skia** (the engine powering Chromium, Android, Flutter, Firefox, and Avalonia).
 
-Today, `florialib` boasts a solid foundation:
-- **AggPas (fpGUI's fork)**: A mathematically rigorous, sub-pixel accurate CPU 2D vector rasterizer supplied through `fpgui-framework`'s `extras/aggpas` package.
-- **Modern Typography Pipeline**: FreeType glyph caching, HarfBuzz text shaping (`Floria.Text.HarfBuzz`), and FriBidi bidirectional reordering (`Floria.Unicode.BiDi`).
+Initial `florialib` baseline at the start of this roadmap:
+- **AggPas (fpGUI's fork)**: Sub-pixel CPU 2D vector rasterizer supplied through `fpgui-framework`'s `extras/aggpas` package (now replaced by first-party `Floria.Raster.*` and `Floria.Canvas.CPU`).
+- **Typography Pipeline**: FreeType glyph caching, HarfBuzz text shaping (`Floria.Text.HarfBuzz`), and bidirectional reordering (`Floria.Unicode.BiDi`).
 - **W3C CSS & SVG Engines**: Complete push tokenizers, AST, selector matching, cascade solvers, and SVG path rasterization.
 - **Hardware Presentation**: EGL 1.4/1.5 and OpenGL ES 2.0 streaming pipeline (`Ft.Backend.EGL`).
 

@@ -62,7 +62,7 @@ begin
     if (Body <> nil) and (Title <> nil) then
       WriteLn(Title.InnerText);
   finally
-    Doc.Free();
+    Doc := nil;
   end;
 end;
 ```
@@ -90,7 +90,7 @@ uses
 var
   Nodes: TObjectList;
   Node: THTMLElement;
-  I: Integer;
+  I: Int32;
 begin
   Nodes := THTMLParser.ParseFragment('<b>bold</b> and <i>italic</i>', nil);
   try
@@ -103,7 +103,7 @@ begin
       end;
     end;
   finally
-    Nodes.Free();
+    Nodes := nil;
   end;
 end;
 ```
@@ -148,10 +148,10 @@ complete class set.
 
 ## 7. Tests
 
-`src/test/pascal/floria.html.test.pas` covers tokenization, tree construction,
+`dom/src/test/pascal/floria.html.test.pas` covers tokenization, tree construction,
 void elements, raw-text elements, attributes, entity decoding, fragment
-parsing, and DOM navigation. Run it with the full suite:
+parsing, and DOM navigation. Run it with the DOM module suite:
 
 ```bash
-pasbuild test -p pic
+pasbuild test -m floria-dom --compiler ~/.local/bin/blaise
 ```

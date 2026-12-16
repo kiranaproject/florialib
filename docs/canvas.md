@@ -55,13 +55,13 @@ begin
       Canvas.DrawRoundedRect(50, 50, 200, 100, 12.0, 0.2, 0.5, 0.9, 1.0);
       Canvas.DrawRoundedRectOutline(50, 50, 200, 100, 12.0, 2.0, 1.0, 1.0, 1.0, 0.8);
     finally
-      Canvas.Free();
+      Canvas := nil;
     end;
 
     // Save directly to PNG using pure Pascal writer
     Img.SaveToFile('output.png', fifPNG);
   finally
-    Img.Free();
+    Img := nil;
   end;
 end;
 ```
@@ -88,7 +88,7 @@ end;
 ```
 
 ### Image Blitting & Scaling
-Draws `TFloriaImage` onto the canvas with alpha blending and high-performance bilinear scaling:
+Draws `TFloriaImage` onto the canvas with alpha blending and bilinear scaling:
 ```pascal
 Canvas.DrawImage(10, 10, MySubImage, 0.9);
 Canvas.DrawImageScaled(100, 100, 300, 200, MySubImage, 1.0);
@@ -107,7 +107,7 @@ begin
   try
     TFloriaSVGRenderer.Render(Canvas, Doc, 50, 50, 64, 64);
   finally
-    Doc.Free();
+    Doc := nil;
   end;
 end;
 ```
@@ -163,7 +163,7 @@ begin
   try
     ResultImg := Pipeline.Apply(SourceImage);
   finally
-    Pipeline.Free();
+    Pipeline := nil;
   end;
 end;
 ```
@@ -203,11 +203,11 @@ at least `|delta|` from the original boundary, so a contour that folds through
 itself is dropped rather than left as a spurious island.
 
 Boolean work is a planar arrangement: inputs are snapped to an integer grid,
-edges are split at every intersection, each piece is classified by sampling the
-fill rule on both sides, and the surviving boundary is chained into contours.
-Classification samples the *original* contours, so winding stays exact
-regardless of how edges were split. Cost is O(n^2) in edge count — simple
-enough to verify, and adequate for UI-scale paths.
+edges are split at every intersection via a `MinY`-sorted pairwise sweep
+broadphase (`SplitAllSegments`), each piece is classified using the indexed
+Y-bucket winding solver (`BuildYIndex`), and the surviving boundary is chained
+into contours. Classification samples the original contours, so winding stays
+exact regardless of how edges were split.
 
 - `FloriaPathEngine()` returns the active backend and raises
   `EPathEngineError` if none is registered.
@@ -227,7 +227,7 @@ during migration.
 - **`TFloriaPicture` & `TFloriaPictureRecorder`**: Record drawing commands into a retained serializable display list with 2D affine transforms and spatial culling.
 - **Analytical Clip Chains (`Floria.DisplayList.Clip`)**: Rounded-rect clip stacks evaluated analytically via SDF in uniforms, bypassing offscreen FBO allocation.
 - **2D R-Tree Spatial Index (`Floria.DisplayList.Spatial`)**: Logarithmic viewport culling and damage query times.
-- **Tile Cache (`Floria.DisplayList.Cache`)**: 2D tile grid with dirty region invalidation for zero-redraw panning and scrolling.
+- **Tile Cache (`Floria.DisplayList.Cache`)**: 2D tile grid with dirty region invalidation and single-pass viewport tile resolution for retained panning and scrolling.
 
 ---
 
@@ -235,7 +235,7 @@ during migration.
 
 `Floria.Canvas.GL` provides polymorphic hardware acceleration matching the software canvas:
 - Native X11 EGL 1.4/1.5 context management and VSync synchronization.
-- High-throughput instanced quad batching (`TFloriaRenderBatch`) and dynamic skyline texture atlas (`TFloriaGPUAtlas`).
+- Instanced quad batching (`TFloriaRenderBatch`) and dynamic skyline texture atlas (`TFloriaGPUAtlas`).
 - AOT precompiled GLSL shaders with SDF rounded rectangles, borders, box shadows, and linear gradients.
 - Native stroke tessellation with AA boundary skirts and ear-clipping triangulation.
 - Affine transform state applied to shapes, paths, images, clips, and text positions.

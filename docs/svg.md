@@ -1,6 +1,6 @@
 # SVG Subsystem Guide
 
-The `florialib` SVG subsystem is a zero-dependency, high-performance SVG 1.1 DOM and parsing library written in Free Pascal (`{$mode objfpc}`). It builds directly upon `Floria.XML` and `Floria.CSS` to provide a complete scene graph, affine 2D transform pipeline, precision path mathematics, and CSS style cascading.
+The `florialib` SVG subsystem (`svg/`) is a zero-dependency SVG 1.1 DOM, parser, and rasterizer written in Blaise Object Pascal. It builds on `Floria.XML` and `Floria.CSS` to provide a typed scene graph, affine 2D transform pipeline, path mathematics, CSS style cascading, and 2D CPU rasterization (`Floria.SVG.Rasterizer`).
 
 ```
 Floria.XML (XML 1.0 Tokenizer & DOM)  +  Floria.CSS (Cascade Engine)
@@ -52,7 +52,7 @@ begin
     WriteLn('Width: ', SvgRoot.Width.Value);
     WriteLn('Children: ', SvgRoot.Children.Count);
   finally
-    Doc.Free();
+    Doc := nil;
   end;
 end;
 ```
@@ -64,7 +64,7 @@ Doc := TSVGParser.ParseFile('/path/to/icon.svg');
 try
   // Traverse scene graph or rasterize...
 finally
-  Doc.Free();
+  Doc := nil;
 end;
 ```
 
@@ -126,7 +126,7 @@ begin
   try
     Path.Parse('M10 20L30 40C50 60 70 80 90 100Z');
   finally
-    Path.Free();
+    Path := nil;
   end;
 end;
 ```
@@ -144,7 +144,7 @@ NormPath := Path.Normalize();
 try
   // NormPath contains only sctMoveTo, sctLineTo, sctCubicTo, and sctClose
 finally
-  NormPath.Free();
+  NormPath := nil;
 end;
 ```
 

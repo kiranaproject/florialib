@@ -4,7 +4,7 @@
 
 `Floria.Image` provides a lightweight, pure Object Pascal image model and format reader/writer subsystem designed to eliminate dependency on the Free Component Library's `fcl-image` (`FPImage`, `fpreadpng`, `fpwritepng`, `fpreadjpeg`, `fpreadbmp`). 
 
-This architecture supports the migration toward **Blaise** and ensures that `florialib` and downstream toolkits (like `floria-toolkit`) can decode, encode, and manipulate raster images without heavyweight framework dependencies or external C shared libraries.
+This architecture targets **Blaise** and ensures that `florialib` and downstream toolkits (such as `floria-toolkit`) decode, encode, and manipulate raster images without heavyweight framework dependencies or external C shared libraries (aside from optional dynamic `libwebp` binding where used).
 
 ```
                     ┌───────────────────────────────────────────────┐
@@ -35,6 +35,9 @@ This architecture supports the migration toward **Blaise** and ensures that `flo
 | [`Floria.Image.BMP`](../image/src/main/pascal/floria.image.bmp.pas) | Pure Pascal BMP encoder and decoder | `TFloriaBMPReader`, `TFloriaBMPWriter` |
 | [`Floria.Image.PNG`](../image/src/main/pascal/floria.image.png.pas) | Pure Pascal PNG encoder and decoder (with pure Pascal Deflate/Inflate) | `TFloriaPNGReader`, `TFloriaPNGWriter` |
 | [`Floria.Image.JPEG`](../image/src/main/pascal/floria.image.jpeg.pas) | Pure Pascal baseline JPEG decoder | `TFloriaJPEGReader` |
+| [`Floria.Image.GIF`](../image/src/main/pascal/floria.image.gif.pas) | Pure Pascal animated/indexed GIF decoder and encoder | `TFloriaGIFReader`, `TFloriaGIFWriter` |
+| [`Floria.Image.WebP`](../image/src/main/pascal/floria.image.webp.pas) | WebP decoder and encoder facade | `TFloriaWebPReader`, `TFloriaWebPWriter` |
+| [`Floria.Image.Blur`](../image/src/main/pascal/floria.image.blur.pas) | Downsampled multi-pass blur with rounded-rect clipping | `FloriaFastBlurRoundedRect` |
 
 ---
 
@@ -66,26 +69,26 @@ type
 
 ### Constructors & Destructor
 - `constructor Create();`
-- `constructor Create(const AWidth, AHeight: Integer; const AFormat: TFloriaPixelFormat = fpfBGRA32);`
+- `constructor Create(const AWidth, AHeight: Int32; const AFormat: TFloriaPixelFormat = fpfBGRA32);`
 - `constructor CreateFromFile(const AFileName: string);`
-- `constructor CreateFromStream(AStream: TStream);`
-- `constructor CreateFromMemory(const AData: Pointer; const ASize: Integer);`
+- `constructor CreateFromStream(AStream: TInputStream);`
+- `constructor CreateFromMemory(const AData: Pointer; const ASize: Int32);`
 - `destructor Destroy(); override;`
 
 ### Pixel Manipulation & Blitting
-- `property Pixels[const X, Y: Integer]: TBgraPixel read GetPixel write SetPixel;`
-- `property Scanline[const Y: Integer]: Pointer read GetScanline;`
+- `function GetPixel(const X, Y: Int32): TBgraPixel;` / `procedure SetPixel(const X, Y: Int32; const AValue: TBgraPixel);`
+- `property Scanline[const Y: Int32]: Pointer read GetScanline;`
 - `procedure Clear(const R, G, B: Byte; const A: Byte = 255);`
 - `function Clone(): TFloriaImage;`
-- `function CreateScaled(const NewW, NewH: Integer): TFloriaImage;`
-- `procedure CopyFrom(ASource: TFloriaImage; const SrcX, SrcY, DstX, DstY, W, H: Integer);`
+- `function CreateScaled(const NewW, NewH: Int32; const ABilinear: Boolean = True): TFloriaImage;`
+- `procedure CopyFrom(ASource: TFloriaImage; const SrcX, SrcY, DstX, DstY, W, H: Int32);`
 
 ### Input / Output
 - `procedure LoadFromFile(const AFileName: string);`
-- `procedure LoadFromStream(AStream: TStream);`
-- `procedure LoadFromMemory(const AData: Pointer; const ASize: Integer);`
+- `procedure LoadFromStream(AStream: TInputStream);`
+- `procedure LoadFromMemory(const AData: Pointer; const ASize: Int32);`
 - `procedure SaveToFile(const AFileName: string; const AFormat: TFloriaImageFormat = fifUnknown);`
-- `procedure SaveToStream(AStream: TStream; const AFormat: TFloriaImageFormat);`
+- `procedure SaveToStream(AStream: TOutputStream; const AFormat: TFloriaImageFormat);`
 
 ---
 
@@ -103,14 +106,14 @@ type
 
 procedure RegisterImageReader(const AReaderClass: TFloriaImageReaderClass);
 procedure RegisterImageWriter(const AFormat: TFloriaImageFormat; const AWriterClass: TFloriaImageWriterClass);
-function DetectImageFormat(AStream: TStream): TFloriaImageFormat;
+function DetectImageFormat(AStream: TInputStream): TFloriaImageFormat;
 ```
 
 ---
 
 ## 6. Testing & Quality Assurance
 
-The test suite in `Floria.Image.Test.pas` verifies:
+The test suites in `image/src/test/pascal/floria.image.test.pas` and `floria.image.blur.test.pas` verify:
 1. Raster buffer memory allocation, stride alignment, pixel getters and setters.
 2. Bilinear/box scaling algorithm (`CreateScaled`).
 3. Format auto-detection on synthetic header data.

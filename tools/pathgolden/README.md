@@ -1,7 +1,13 @@
 # pathgolden
 
-Regenerates `src/test/pascal/floria.path.golden.data.pas`, the frozen expected
+Regenerates `path/src/test/pascal/floria.path.golden.data.pas`, the frozen expected
 results for the path-engine regression corpus.
+
+> [!NOTE]
+> `Floria.Path.Engine.Clipper2` has been removed from `florialib`, so
+> `pathgolden.pas` is retained strictly as documentation of how the golden
+> corpus was captured. Active regression verification runs via
+> `./build.sh test` (`pasbuild test -m floria-path`).
 
 ## Why this exists
 
@@ -32,20 +38,21 @@ without understanding why the numbers moved.
 
 ## How to run
 
-From the repository root:
+Historical capture invocation (prior to removing `Floria.Path.Engine.Clipper2`
+and splitting modules into `core/` and `path/`):
 
 ```bash
 mkdir -p target/tools
 fpc -Fu"$PWD/target/units" \
-    -Fu"$PWD/src/test/pascal" \
+    -Fu"$PWD/path/src/test/pascal" \
     -FEtarget/tools -o"$PWD/target/tools/pathgolden" \
     tools/pathgolden/pathgolden.pas
 
-./target/tools/pathgolden > src/test/pascal/floria.path.golden.data.pas
+./target/tools/pathgolden > path/src/test/pascal/floria.path.golden.data.pas
 ```
 
-Progress goes to stderr; the unit source goes to stdout. Review the diff before
-committing.
+Review any deliberate updates in `path/src/test/pascal/floria.path.golden.data.pas`
+before committing.
 
 ## What the data records
 
@@ -67,6 +74,6 @@ produces are never frozen into the data.
 
 ## Corpus
 
-The inputs live in `src/test/pascal/floria.path.corpus.pas`, shared by this tool
-and by `floria.path.golden.test.pas` so the two cannot drift apart. Each case
-carries its own tolerance, which the golden test also uses.
+The inputs live in `path/src/test/pascal/floria.path.corpus.pas`, shared by this tool
+and by `path/src/test/pascal/floria.path.golden.test.pas` so the two cannot drift
+apart. Each case carries its own tolerance, which the golden test also uses.

@@ -60,7 +60,7 @@ Suggested pinned workflow:
 2. Run the commands above against a known header set (record the distribution
    and package versions).
 3. Regenerate all units in one pass.
-4. Run `pasbuild test -p pic`.
+4. Run `DISPLAY=:0 LD_LIBRARY_PATH="/home/afumi/.local/usr/lib/x86_64-linux-gnu${LD_LIBRARY_PATH:+:${LD_LIBRARY_PATH}}" pasbuild test -m floria-bindings --compiler ~/.local/bin/blaise`.
 5. Review the diff; generated code should change only where the headers or the
    generator changed.
 

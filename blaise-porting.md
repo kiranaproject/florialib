@@ -1,5 +1,14 @@
 # Porting florialib to the Blaise Compiler
 
+> [!NOTE]
+> Status: Historical porting record (completed on branch `port/blaise`, merged to `main`).
+> Subsequent changes split XCB bindings into `bindings/` (`floria-bindings`),
+> removed the `florialib` umbrella module, renamed module directories to flat
+> Blaise conventions, consolidated `floria-toolkit` and `floria-ftml` inside the
+> reactor (`0.3.1-SNAPSHOT`), and added `tools/bench/`. See [README.md](README.md)
+> and [docs/architecture.md](docs/architecture.md) for current repository layout
+> and build commands.
+
 This document records the result of porting `florialib`, `floria-toolkit`,
 `floria-ftml`, the `florialib` umbrella module, `tools/ftml-embed`,
 `build.sh`, and `scripts/check-repo.py` from Free Pascal to the Blaise

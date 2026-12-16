@@ -1,6 +1,6 @@
 # CSS Subsystem Guide
 
-The `florialib` CSS subsystem is a modular, high-performance styling engine written in Free Pascal. It implements the W3C CSS specifications across four interconnected layers:
+The `florialib` CSS subsystem (`dom/`) is a modular styling engine written in Blaise Object Pascal. It implements W3C CSS specifications across eight units:
 
 ```
 Floria.CSS.Types       (Tokens, token types, position tracking, listener interface)
@@ -24,7 +24,7 @@ Floria.CSS.Cascade     (ICSSElement abstraction, right-to-left matching, cascade
 
 ## 1. Tokenizer (`Floria.CSS.Types`, `Floria.CSS.Tokenizer`)
 
-The tokenizer conforms to **W3C CSS Syntax Level 3 §4**. It accepts chunks of `AnsiString` (supporting streaming inputs) and emits tokens via `ICSSTokenListener`.
+The tokenizer conforms to **W3C CSS Syntax Level 3 §4**. It accepts chunks of `string` (supporting streaming inputs) and emits tokens via `ICSSTokenListener`.
 
 ### Token Types (`TCSSTokenType`)
 
@@ -43,8 +43,8 @@ type
   TMyTokenPrinter = class(TObject, ICSSTokenListener)
   private
     function QueryInterface(constref IID: TGUID; out Obj): HResult; cdecl;
-    function _AddRef(): Integer; cdecl;
-    function _Release(): Integer; cdecl;
+    function _AddRef(): Int32; cdecl;
+    function _Release(): Int32; cdecl;
   public
     procedure OnToken(const AToken: TCSSToken);
   end;
@@ -64,8 +64,8 @@ begin
     Tok.Feed('button.primary { color: #fff; }');
     Tok.Finish();
   finally
-    Tok.Free();
-    Printer.Free();
+    Tok := nil;
+    Printer := nil;
   end;
 end;
 ```
@@ -89,7 +89,7 @@ The parser implements **W3C CSS Syntax Level 3 §5**. It consumes the token stre
 
 ### Ownership Model
 
-Every `TObjectList` in the AST is created with `FreeObjects = True`. Freeing the root `TCSSStylesheet` automatically frees the entire AST branch without manual iteration.
+Every `TObjectList` in the AST is created with `FreeObjects = True`. Under Blaise ARC, dropping the root `TCSSStylesheet` reference releases the entire AST branch without manual iteration.
 
 ### Example: One-Shot Parsing
 
@@ -100,7 +100,7 @@ var
   Sheet: TCSSStylesheet;
   Rule : TCSSQualifiedRule;
   Decl : TCSSDeclaration;
-  I    : Integer;
+  I    : Int32;
 begin
   Sheet := TCSSParser.FromCSS('window.active { border: 1px solid #336699; opacity: 0.95; }');
   try
@@ -115,7 +115,7 @@ begin
       end;
     end;
   finally
-    Sheet.Free(); // Automatically cascades through all nodes
+    Sheet := nil; // Automatically cascades through all nodes under ARC
   end;
 end;
 ```
@@ -131,7 +131,7 @@ Raw AST declarations hold unparsed component tokens. `Floria.CSS.Values` transfo
 - **Parsers**:
   - `FromHex('#rgb')`, `FromHex('#rgba')`, `FromHex('#rrggbb')`, `FromHex('#rrggbbaa')`.
   - `FromName('red')`, `FromName('transparent')`, `FromName('white')` (supports all standard CSS named colors).
-  - Functional syntax: `rgb(255, 0, 0)`, `rgba(0, 0, 255, 0.5)`, `rgb(100% 0% 0%)`, modern slash notation `rgb(255 128 0 / 0.5)`.
+  - Functional syntax: `rgb(255, 0, 0)`, `rgba(0, 0, 255, 0.5)`, `rgb(100% 0% 0%)`, space/slash notation `rgb(255 128 0 / 0.5)`.
 - **Formatters**: `ToHex(AIncludeAlpha)`, `ToRGBAString()`.
 
 ### `TCSSLength` & `TCSSUnit`
@@ -202,7 +202,7 @@ begin
     if Block.FindDeclaration(cpiDisplay, Decl) then
       WriteLn('Display is flex: ', Decl.Value.AsDisplay() = cdFlex);
   finally
-    Block.Free();
+    Block := nil;
   end;
 end;
 ```
@@ -245,28 +245,31 @@ Applies matching rules across multiple stylesheets to an element hierarchy and c
 Any UI element or window node implements `ICSSElement` to receive styling:
 
 ```pascal
-ICSSElement = interface(IInterface)
-  function GetTagName(): AnsiString;
-  function GetId(): AnsiString;
-  function HasClass(const AClass: AnsiString): Boolean;
-  function HasAttribute(const AName: AnsiString): Boolean;
-  function GetAttribute(const AName: AnsiString): AnsiString;
+ICSSElement = interface
+  function GetTagName(): string;
+  function GetId(): string;
+  function HasClass(const AClass: string): Boolean;
+  function HasAttribute(const AName: string): Boolean;
+  function GetAttribute(const AName: string): string;
   function GetParent(): ICSSElement;
   function GetPreviousSibling(): ICSSElement;
-  function GetChildIndex(): Integer;
-  function GetSiblingCount(): Integer;
+  function GetChildIndex(): Int32;
+  function GetSiblingCount(): Int32;
   function IsHovered(): Boolean;
   function IsFocused(): Boolean;
   function IsActive(): Boolean;
   function IsDisabled(): Boolean;
+  function IsChecked(): Boolean;
 end;
 ```
 
 A concrete reference implementation is provided in `TCSSMockElement`.
 
-### Cascade Precedence Rules
+### Cascade Precedence & Compiled Cache
 
-`TCSSStyleResolver.ResolveStyle()` applies matched rules in strict order:
+`TCSSStyleResolver` compiles qualified rule selectors (`ParseSelectorList`), precomputes per-selector specificity tuples and rightmost tag/id/class filters, and pre-parses declaration blocks lazily via `EnsureCompiled()` (invalidated automatically when stylesheets or rule counts change).
+
+`TCSSStyleResolver.ResolveStyle()` evaluates winning declarations directly in source order into a fixed-size `TCSSPropertyId` table:
 1. **Importance**: `!important` declarations override normal declarations regardless of specificity.
 2. **Specificity**: Higher `(A, B, C)` specificity overrides lower specificity.
 3. **Source Order**: For equal specificity, declarations appearing later in stylesheets win.
@@ -312,14 +315,14 @@ begin
         // Margin was NOT inherited (margin is not an inherited property)
         WriteLn('Has margin: ', ChildStyle.HasProperty(cpiMarginTop)); // False
       finally
-        ChildStyle.Free();
+        ChildStyle := nil;
       end;
     finally
-      ParentStyle.Free();
+      ParentStyle := nil;
     end;
   finally
-    WindowElem.Free();
-    Resolver.Free();
+    WindowElem := nil;
+    Resolver := nil;
   end;
 end;
 ```

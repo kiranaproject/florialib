@@ -5,9 +5,10 @@
 Whenever any source file in `<module>/src/main/pascal/` (or `toolkit/src/main/resources/`) is added, modified, or refactored:
 
 1. **Verify manifests and docs**: `python3 scripts/check-repo.py`
-2. **Install to local repository and test**: **Always** run `./build.sh install` followed by `./build.sh test` (all tests must pass with `E:0 F:0`). If an interface changes in `toolkit`, run `./build.sh clean` beforehand if incremental `.bif`/`.o` files conflict.
+2. **Install to local repository and test**: Run `./build.sh install` followed by `DISPLAY=:0 ./build.sh test` (with `LD_LIBRARY_PATH="/home/afumi/.local/usr/lib/x86_64-linux-gnu${LD_LIBRARY_PATH:+:${LD_LIBRARY_PATH}}"` so test executables resolve unversioned XCB `.so` symlinks). For single-module iteration, use `pasbuild install -m <module> --compiler ~/.local/bin/blaise` and `DISPLAY=:0 pasbuild test -m <module> --compiler ~/.local/bin/blaise`.
+3. **Benchmarks**: Run `./build.sh bench --suite all` (or `--suite css|layout|ftml|canvas|text|gpu|path`) when tuning performance-critical paths.
 
-The `pic` profile adds `-Cg` (Position-Independent Code). It is enabled by default for reactor builds so downstream shared libraries (`libft.so` in `floria-toolkit`) can link against the installed modules.
+`toolkit/project.xml` retains an empty `pic` profile stub for compatibility with older CLI invocations; Blaise builds `florialib` modules directly without separate `-Cg` flags.
 
 ## Dependencies
 
@@ -20,8 +21,8 @@ The `pic` profile adds `-Cg` (Position-Independent Code). It is enabled by defau
 
 ## Tool Call Schema Invariants
 
-- **`find_by_name` Requires `Pattern`**: In `find_by_name`, the `Pattern` property is strictly required by the tool validator schema (`required: ["SearchDirectory", "Pattern", "toolSummary", "toolAction"]`). Never omit `Pattern`, even when specifying `Extensions` or `Type`. When searching by extension or listing directory contents, always explicitly set `Pattern: "*"`.
-- **Required Metadata**: Every tool call must include both `toolSummary` (2–5 word noun phrase) and `toolAction` (2–5 word verb phrase).
+- **`find_by_name` Requires `Pattern`**: When invoking `find_by_name`, always provide `Pattern` (for example `Pattern: "*"` when listing directory contents).
+- **Required Metadata**: Supply all required metadata fields (`toolSummary`, `toolAction` where supported by the active tool schema).
 
 ## Canvas & Compositor Geometry Invariants
 

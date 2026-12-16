@@ -4,11 +4,11 @@ An Object Pascal library providing foundational subsystems for desktop GUI appli
 
 Developed by **Dio Affriza** &bull; Licensed under the **Mozilla Public License 2.0 (MPL 2.0)** &bull; Built with **Pasbuild**.
 
-[![FPC](https://img.shields.io/badge/Language-Free%20Pascal%203.2%2B-blue.svg)](https://www.freepascal.org/)
+[![Blaise](https://img.shields.io/badge/Language-Blaise%20Compiler%200.16.0%2B-blue.svg)](docs/coding-style.md)
 [![License: MPL 2.0](https://img.shields.io/badge/License-MPL%202.0-brightgreen.svg)](https://opensource.org/licenses/MPL-2.0)
-[![Tests](https://img.shields.io/badge/Tests-full%20suite-success.svg)](docs/architecture.md)
+[![Tests](https://img.shields.io/badge/Tests-full%20suite-success.svg)](docs/testing.md)
 
-`florialib` is organized as a 12-module PasBuild reactor (`florialib`) plus `tools/ftml-embed`. Following the consolidation of the former `ftpas` bindings and Object Pascal widget implementation, Pascal desktop applications link statically against `florialib`'s `floria-toolkit` and optional `floria-ftml` modules (`libft.so` in sibling repository `ft` / `floria-toolkit` serves only the C ABI).
+`florialib` is organized as a 12-module PasBuild reactor (`florialib`) plus `tools/ftml-embed` and `tools/bench`. Following the consolidation of the former `ftpas` bindings and Object Pascal widget implementation, Pascal desktop applications link statically against `florialib`'s `floria-toolkit` and optional `floria-ftml` modules (`libft.so` in sibling repository `ft` / `floria-toolkit` serves only the C ABI). On Linux, windowing and GPU presentation target X11/XCB and EGL exclusively.
 
 ---
 
@@ -29,7 +29,9 @@ Developed by **Dio Affriza** &bull; Licensed under the **Mozilla Public License 
 | `toolkit/` | `floria-toolkit` | Native Object Pascal GUI toolkit (`Floria.Toolkit.*`): windows, widgets, CSS themes, SVG icons, animations, dialogs, XDND, and X11/EGL backends. |
 | `ftml/` | `floria-ftml` | Optional declarative FTML runtime (`Floria.Toolkit.FTML*`), signal bridging, reactive `floriajs` property sync, `TFtFTMLWindow`, and `TFtFTMLForm`. |
 
-Companion CLI tool: [tools/ftml-embed/src/main/pascal/ftml_embed.pas](tools/ftml-embed/src/main/pascal/ftml_embed.pas) compiles `.ftml` declarations into FPC `RT_RCDATA` `.res` resources (`--res`) or Pascal units (`bin/ftml_embed`).
+Companion CLI tools:
+- [tools/ftml-embed/src/main/pascal/ftml_embed.pas](tools/ftml-embed/src/main/pascal/ftml_embed.pas): generates Pascal resource units (`bin/ftml_embed --out <unit.pas>`) registering `.ftml` and script documents via `Floria.Toolkit.FTML.Res` (or apps can embed files directly with Blaise `{$EMBED}` / `{$EMBEDSTR}`).
+- [tools/bench/src/main/pascal/floria_bench.pas](tools/bench/src/main/pascal/floria_bench.pas): runs subsystem microbenchmarks (`css`, `layout`, `ftml`, `canvas`, `text`, `gpu`, `path`) with deterministic checksum checks and JSON baseline comparison.
 
 ---
 
@@ -60,7 +62,7 @@ floria.css.cascade     (ICSSElement abstraction, right-to-left matching, cascade
 - **Push Tokenizer**: Full W3C CSS Syntax Level 3 §4 compliance, supporting 25 token types, streaming chunks, unicode escape sequence decoding, and resilient error recovery.
 - **AST & Memory Hierarchy**: Ownership cascades cleanly through the AST (`TObjectList` with `FreeObjects = True`). Freeing the root stylesheet frees all descendant rules and declarations safely.
 - **Rich Typed Values**:
-  - `TCSSColor`: 32-bit RGBA, hex `#RGB`, `#RGBA`, `#RRGGBB`, `#RRGGBBAA`, `rgb(...)` / `rgba(...)` (including modern slash syntax `rgb(255 128 0 / 0.5)`), and named CSS colors.
+  - `TCSSColor`: 32-bit RGBA, hex `#RGB`, `#RGBA`, `#RRGGBB`, `#RRGGBBAA`, `rgb(...)` / `rgba(...)` (including CSS Color 4 space/slash syntax `rgb(255 128 0 / 0.5)`), and named CSS colors.
   - `TCSSLength`: Pixel conversion (`ToPixels()`), units (`px`, `em`, `rem`, `%`, `pt`, `vw`, `vh`), `auto`, `inherit`, `initial`, `unset`.
   - `TCSSBox`: 4-sided box model handling 1, 2, 3, and 4-value CSS shorthands.
   - `TCSSBorderSide`: Width, style, and color composite parsing.
@@ -155,7 +157,7 @@ A Pascal binding suite in `bindings/` (`xcb*`, `x11_keysymdef`) paired with firs
 
 ### 8. Boolean Path Operations & Vector Math (`Floria.Path.*`)
 
-- **First-party pure Object Pascal path engine**: booleans (`Floria.Path.Engine.Boolean`), offsetting (`Floria.Path.Engine.Offset`), and simplification, with no vendored third-party source. Geometry value types live in `Floria.Geometry`.
+- **First-party pure Object Pascal path engine**: booleans (`Floria.Path.Engine.Boolean` with `MinY`-sorted pairwise sweep broadphase), offsetting (`Floria.Path.Engine.Offset`), and simplification, with no vendored third-party source. Geometry value types live in `Floria.Geometry`.
 - **High-Level `TFloriaPath`**:
   - Primitives: `MoveTo`, `LineTo`, `QuadTo`, `CubicTo` (adaptive de Casteljau subdivision), `ArcTo`, and `Close`.
   - Boolean operations: `Union`, `Difference`, `Intersect`, and `XorOp`.
@@ -214,13 +216,14 @@ A Pascal binding suite in `bindings/` (`xcb*`, `x11_keysymdef`) paired with firs
 - **Windows & Backends (`Floria.Toolkit.Window`, `Floria.Toolkit.Backend.X11`, `Floria.Toolkit.Backend.EGL`)**: Native XCB windows with optional EGL/GLES2 presentation, dirty-rectangle tracking, modal dialogs, XDnD drag-and-drop, clipboard/primary selection, struts, and deadline-paced timers/event filters.
 - **Widgets & Layouts (`Floria.Toolkit.Widget.*`)**: Buttons, switches, checkboxes, radio buttons, comboboxes, segmented controls, sliders, progress bars, text labels, single/multi-line inputs, URL/path bars, notebooks, splitters, tables, treeviews, iconviews, rulers, scrubbers, flex/grid/form layouts, menus, and file/message dialogs.
 - **Bundled Icons & CSS Themes (`toolkit/src/main/resources/`)**: Generated into pure-Pascal resource units (`Floria.Toolkit.Icons.Data`, `Floria.Toolkit.Theme.Data`) by `scripts/generate-toolkit-resources.py`.
+- **Layout Batching & Style Cache**: `TFtStyleSheet` caches resolved styles per theme/element key; `TFtWidget.BeginLayoutUpdate()` / `EndLayoutUpdate()` coalesce multi-property updates in flex and grid layouts.
 
 ---
 
 ### 15. Declarative FTML Host (`Floria.Toolkit.FTML*` in `ftml/` + `tools/ftml-embed`)
 
 - **Reactive UI Runtime**: Parses FTML trees using optional dependency `floriajs`, maps declarative components to native `Floria.Toolkit.*` widgets, dispatches `on*` JavaScript signals, and hosts `TFtFTMLWindow` / `TFtFTMLForm`.
-- **Resource Embedding (`tools/ftml-embed`)**: Generates Pascal resource units (`*.res.pas`) from `.ftml` and `.js` sources.
+- **Resource Embedding (`tools/ftml-embed`)**: Generates Pascal resource units (`--out <file.pas>`) from `.ftml` and script sources for registration in `Floria.Toolkit.FTML.Res`. Binary `.res` output is not supported under Blaise.
 
 ---
 
@@ -228,36 +231,52 @@ A Pascal binding suite in `bindings/` (`xcb*`, `x11_keysymdef`) paired with firs
 
 ### Requirements
 
-- **Blaise Compiler**: Blaise `0.16.0+`.
-- **Pasbuild**: Pascal build tool (`ftml` requires `floriajs` installed in `~/.pasbuild/repository/`).
+- **Blaise Compiler**: Blaise `0.16.0+` (e.g., `~/.local/bin/blaise`).
+- **Pasbuild**: Pascal build tool (`floria-ftml` requires `floriajs` installed in `~/.pasbuild/repository/`).
+- **XCB Development Symlinks**: Unversioned `.so` symlinks (`libxcb-icccm.so`, `libxcb-ewmh.so`, etc.) exposed via `LIBRARY_PATH` at link time and `LD_LIBRARY_PATH` at runtime when running tests directly.
 - **System Libraries**: `libxcb`, `libxcb-composite`, `libxcb-damage`, `libxcb-randr`, `libxcb-render`, `libxcb-shape`, `libxcb-shm`, `libxcb-xfixes`, `libxcb-cursor`, `libxcb-keysyms`, `libxcb-icccm`, `libxcb-ewmh`, `libxcb-xinerama`, `libfreetype`, `libharfbuzz` (optional at runtime), `libEGL`, `libGLESv2` (optional at runtime for GPU acceleration).
+
+### Versioning Convention
+
+- Branches follow `major.minor.revision`: `main` carries odd minor snapshot versions (currently `0.3.1-SNAPSHOT` in `project.xml`), while release branches carry even minor versions (e.g. `0.2.x` on `release/0.2`).
 
 ### Build Commands
 
 ```bash
-# Check unit manifests, docs links, and tracked artifacts
+# Check unit headers, doc links, and tracked artifacts
 python3 scripts/check-repo.py
 
 # Compile all 12 reactor modules (plus tools/ftml-embed) and install to ~/.pasbuild/repository/
 ./build.sh install
 
 # Run the complete reactor test suite across all 12 modules
-./build.sh test
+DISPLAY=:0 LD_LIBRARY_PATH="/home/afumi/.local/usr/lib/x86_64-linux-gnu${LD_LIBRARY_PATH:+:${LD_LIBRARY_PATH}}" ./build.sh test
+
+# Run subsystem microbenchmarks
+./build.sh bench --suite all
 
 # Clean target artifacts across all reactor modules
 ./build.sh clean
 ```
 
-To build only through `floria-toolkit` without `floria-ftml` / `floriajs`, build `toolkit/` directly (`pasbuild -f toolkit/project.xml install --compiler ~/.local/bin/blaise`).
+To build or test a single module without rebuilding downstream `floria-ftml` / `floriajs` (for example `floria-toolkit`), select the module with `-m`:
+
+```bash
+pasbuild install -m floria-toolkit --compiler ~/.local/bin/blaise
+DISPLAY=:0 pasbuild test -m floria-toolkit --compiler ~/.local/bin/blaise
+```
 
 ---
 
 ## Detailed Documentation
 
-Comprehensive guides and API references are available in the [`docs/`](docs/) directory:
+Comprehensive guides and specifications are available in the [`docs/`](docs/) directory:
 
 - [**Documentation Overview**](docs/index.md)
 - [**Architecture Overview**](docs/architecture.md)
+- [**GUI Toolkit Guide**](docs/toolkit.md)
+- [**FTML Declarative Runtime Guide**](docs/ftml.md)
+- [**Benchmarking Guide**](docs/benchmarks.md)
 - [**CSS Subsystem Documentation**](docs/css.md)
 - [**XML Subsystem Guide**](docs/xml.md)
 - [**HTML Subsystem Guide**](docs/html.md)
@@ -270,6 +289,7 @@ Comprehensive guides and API references are available in the [`docs/`](docs/) di
 - [**Compression & Hashing**](docs/utilities.md)
 - [**Testing**](docs/testing.md)
 - [**Coding Standards & Development Guide**](docs/coding-style.md)
+- [**FTML QML-Parity Roadmap**](docs/ftml-qml-parity-roadmap.md)
 - [**Third-Party Notices**](THIRD_PARTY_NOTICES.md)
 - [**Skia-Parity Graphics Architecture Roadmap**](roadmap.md)
 
