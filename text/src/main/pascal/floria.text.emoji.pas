@@ -3,22 +3,21 @@ unit Floria.Text.Emoji;
 // Floria.Text.Emoji
 // =================
 // Full-color OpenType emoji rendering engine for Floria Toolkit and Florialib.
-// Loads CBDT/CBLC and PNG color bitmap strikes from Noto Color Emoji / system emoji
-// fonts via FreeType, caches downscaled 32-bit BGRA images, and provides high-speed
-// text measurement and alpha-blended rendering.
+// Loads CBDT/CBLC PNG color bitmap strikes from Noto Color Emoji / system emoji
+// fonts through the pure Object Pascal SFNT/PNG parsers, caches downscaled
+// 32-bit BGRA images, and provides high-speed text measurement and rendering.
 
 
 interface
 
 uses
-  SysUtils, Math, Generics.Collections,
+  SysUtils, Math, Generics.Collections, Streams,
   Floria.DynLib,
+  Floria.Compression.BitStream,
   Floria.Blend,
   Floria.Image.Core,
-  Floria.Font.FreeType;
-
-const
-  FT_PIXEL_MODE_BGRA_VAL = FT_PIXEL_MODE_BGRA;
+  Floria.Image.PNG,
+  Floria.Font.SFNT;
 
 type
   { TEmojiCacheEntry }
@@ -29,24 +28,21 @@ type
     Image: TFloriaImage;
   end;
 
-  { TFloriaEmojiEngine — Singleton manager for native color emoji rendering }
+  { TFloriaEmojiEngine - Singleton manager for native color emoji rendering }
   TFloriaEmojiEngine = class
   private
-    FLibrary      : FT_Library;
-    FFace         : FT_Face;
+    FFace         : TFloriaFontFace;
     FAvailable    : Boolean;
     FFontPath     : string;
-    FStrikeWidth  : Int32;
-    FStrikeHeight : Int32;
     FCache        : TList<Pointer>;
     procedure InitEngine();
     function FindEmojiFontFile(): string;
     function RenderGlyphToImage(ACharCode: UInt32; ATargetHeight: Int32): TFloriaImage;
   public
     constructor Create();
-    destructor Destroy; override;
+    destructor Destroy(); override;
 
-    function IsAvailable: Boolean;
+    function IsAvailable(): Boolean;
     function HasEmoji(ACharCode: UInt32): Boolean;
     function GetEmojiImage(ACharCode: UInt32; ATargetHeight: Int32): TFloriaImage;
     procedure ClearCache();
@@ -74,11 +70,8 @@ end;
 constructor TFloriaEmojiEngine.Create();
 begin
   inherited Create();
-  FLibrary := nil;
   FFace := nil;
   FAvailable := False;
-  FStrikeWidth := 0;
-  FStrikeHeight := 0;
   FCache := TList<Pointer>.Create();
   InitEngine();
 end;
@@ -87,16 +80,7 @@ destructor TFloriaEmojiEngine.Destroy();
 begin
   ClearCache();
   FCache := nil;
-  if FFace <> nil then
-  begin
-    FT_Done_Face(FFace);
-    FFace := nil;
-  end;
-  if FLibrary <> nil then
-  begin
-    FT_Done_FreeType(FLibrary);
-    FLibrary := nil;
-  end;
+  FFace := nil;
   inherited Destroy();
 end;
 
@@ -162,48 +146,34 @@ end;
 
 procedure TFloriaEmojiEngine.InitEngine();
 var
-  err: FT_Error;
+  NewFace: TFloriaFontFace;
 begin
-  if not EnsureFreeTypeLoaded() then Exit;
   FFontPath := FindEmojiFontFile();
   if FFontPath = '' then Exit;
 
-  err := FT_Init_FreeType(@FLibrary);
-  if err <> 0 then
+  NewFace := TFloriaFontFace.Create();
+  if not NewFace.LoadFromFile(FFontPath, 0) then
   begin
-    FLibrary := nil;
+    NewFace := nil;
     Exit;
   end;
-
-  err := FT_New_Face(FLibrary, PChar(FFontPath), 0, @FFace);
-  if err <> 0 then
+  if not NewFace.HasColorBitmaps then
   begin
-    FFace := nil;
-    FT_Done_FreeType(FLibrary);
-    FLibrary := nil;
+    NewFace := nil;
     Exit;
   end;
-
-  // Select first available color strike size
-  err := FT_Select_Size(FFace, 0);
-  if err <> 0 then
-  begin
-    FT_Done_Face(FFace);
-    FFace := nil;
-    Exit;
-  end;
-
+  FFace := NewFace;
   FAvailable := True;
 end;
 
-function TFloriaEmojiEngine.IsAvailable: Boolean;
+function TFloriaEmojiEngine.IsAvailable(): Boolean;
 begin
   Result := FAvailable and (FFace <> nil);
 end;
 
 function TFloriaEmojiEngine.HasEmoji(ACharCode: UInt32): Boolean;
 var
-  glyphIdx: FT_UInt;
+  glyphIdx: UInt32;
 begin
   if not IsAvailable() then Exit(False);
 
@@ -222,7 +192,7 @@ begin
     $2B50, $2B55, $3030, $303D, $3297, $3299,
     $1F000..$1FAFF: // Supplementary Multilingual Plane Emojis and Pictographs
     begin
-      glyphIdx := FT_Get_Char_Index(FFace, ACharCode);
+      glyphIdx := FFace.GetGlyphIndex(ACharCode);
       Result := (glyphIdx > 0);
     end;
   else
@@ -232,9 +202,13 @@ end;
 
 function TFloriaEmojiEngine.RenderGlyphToImage(ACharCode: UInt32; ATargetHeight: Int32): TFloriaImage;
 var
-  glyphIdx: FT_UInt;
-  err: FT_Error;
-  slot: FT_GlyphSlot;
+  glyphIdx: UInt32;
+  bmpW, bmpH, bmpAdvance: Int32;
+  pngData: TBytes;
+  pngStr: string;
+  pngStream: TMemoryInputStream;
+  pngReader: TFloriaPNGReader;
+  srcImg: TFloriaImage;
   srcW, srcH, srcPitch: Int32;
   srcBuf: PByte;
   dstW, dstH: Int32;
@@ -262,23 +236,42 @@ begin
   if ATargetHeight < 8 then ATargetHeight := 8;
   if ATargetHeight > 256 then ATargetHeight := 256;
 
-  glyphIdx := FT_Get_Char_Index(FFace, ACharCode);
+  glyphIdx := FFace.GetGlyphIndex(ACharCode);
   if glyphIdx = 0 then Exit;
+  if not FFace.GetColorBitmapPng(glyphIdx, bmpW, bmpH, bmpAdvance, pngData, ATargetHeight) then Exit;
+  if Length(pngData) <= 0 then Exit;
 
-  err := FT_Load_Glyph(FFace, glyphIdx, FT_LOAD_COLOR);
-  if err <> 0 then Exit;
+  SetLength(pngStr, Length(pngData));
+  Move(pngData[0], PByte(PChar(pngStr))^, Length(pngData));
 
-  slot := FFace^.glyph;
-  err := FT_Render_Glyph(slot, FT_RENDER_MODE_NORMAL);
-  if err <> 0 then Exit;
-
-  srcW := slot^.bitmap.width;
-  srcH := slot^.bitmap.rows;
-  srcPitch := slot^.bitmap.pitch;
-  srcBuf := PByte(slot^.bitmap.buffer);
-
-  if (srcW <= 0) or (srcH <= 0) or (srcBuf = nil) or (Ord(slot^.bitmap.pixel_mode) <> FT_PIXEL_MODE_BGRA_VAL) then
+  pngStream := TMemoryInputStream.Create(pngStr);
+  pngReader := TFloriaPNGReader.Create();
+  srcImg := TFloriaImage.Create();
+  try
+    pngReader.ReadImage(pngStream, srcImg);
+  except
+    srcImg := nil;
+    pngReader := nil;
+    pngStream := nil;
     Exit;
+  end;
+  pngReader := nil;
+  pngStream := nil;
+
+  // Decode PNG stores straight-alpha BGRA; premultiply before area-averaging
+  // because dstImg is marked premultiplied for blending.
+  srcImg.PremultiplyAlpha();
+
+  srcW := srcImg.Width;
+  srcH := srcImg.Height;
+  srcPitch := srcImg.Stride;
+  srcBuf := PByte(srcImg.PixelBuffer);
+
+  if (srcW <= 0) or (srcH <= 0) or (srcBuf = nil) then
+  begin
+    srcImg := nil;
+    Exit;
+  end;
 
   dstH := ATargetHeight;
   dstW := Round(Float64(srcW) * dstH / Float64(srcH));
@@ -428,6 +421,7 @@ begin
   end;
 
   Result := dstImg;
+  srcImg := nil;
 end;
 
 function TFloriaEmojiEngine.GetEmojiImage(ACharCode: UInt32; ATargetHeight: Int32): TFloriaImage;

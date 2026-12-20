@@ -295,6 +295,10 @@ const
     '    background-color: #3b82f6;' + LineEnding +
     '    border-color: #2563eb;' + LineEnding +
     '}' + LineEnding +
+    'switch:disabled {' + LineEnding +
+    '    color: #94a3b8;' + LineEnding +
+    '    opacity: 0.6;' + LineEnding +
+    '}' + LineEnding +
     'switch.dark {' + LineEnding +
     '    background-color: #3f3f46;' + LineEnding +
     '    border-color: #52525b;' + LineEnding +
@@ -302,6 +306,10 @@ const
     'switch.dark:checked {' + LineEnding +
     '    background-color: #3b82f6;' + LineEnding +
     '    border-color: #60a5fa;' + LineEnding +
+    '}' + LineEnding +
+    'switch.dark:disabled {' + LineEnding +
+    '    color: #71717a;' + LineEnding +
+    '    opacity: 0.6;' + LineEnding +
     '}' + LineEnding +
     'label {' + LineEnding +
     '    color: #1e293b;' + LineEnding +
@@ -374,6 +382,10 @@ const
     '    background-color: #3b82f6;' + LineEnding +
     '    border-color: #2563eb;' + LineEnding +
     '}' + LineEnding +
+    'checkbox:disabled, radio:disabled {' + LineEnding +
+    '    color: #94a3b8;' + LineEnding +
+    '    opacity: 0.6;' + LineEnding +
+    '}' + LineEnding +
     'checkbox.dark, radio.dark {' + LineEnding +
     '    background-color: #27272a;' + LineEnding +
     '    border-color: #52525b;' + LineEnding +
@@ -382,6 +394,10 @@ const
     'checkbox.dark:checked, radio.dark:checked {' + LineEnding +
     '    background-color: #3b82f6;' + LineEnding +
     '    border-color: #60a5fa;' + LineEnding +
+    '}' + LineEnding +
+    'checkbox.dark:disabled, radio.dark:disabled {' + LineEnding +
+    '    color: #71717a;' + LineEnding +
+    '    opacity: 0.6;' + LineEnding +
     '}' + LineEnding +
     'combobox {' + LineEnding +
     '    background-color: #ffffff;' + LineEnding +

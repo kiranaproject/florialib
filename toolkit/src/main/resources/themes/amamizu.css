@@ -212,6 +212,11 @@ switch:checked {
     border-color: var(--accent-hover);
 }
 
+switch:disabled {
+    color: var(--text-disabled);
+    opacity: 0.55;
+}
+
 /* ── Typography & Labels ── */
 label, text {
     color: var(--text-color);
@@ -282,7 +287,11 @@ radio {
 checkbox:checked, radio:checked {
     background-color: var(--accent-color);
     border-color: var(--accent-hover);
-    color: var(--text-light);
+}
+
+checkbox:disabled, radio:disabled {
+    color: var(--text-disabled);
+    opacity: 0.55;
 }
 
 /* ── Combobox (Glass Dropdown) ── */

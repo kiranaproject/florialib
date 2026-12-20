@@ -19,8 +19,6 @@ interface
 - **Standard Numeric & String Types**: Prefer sized/canonical types (`Int32`, `Int64`, `UInt32`, `Float64`, `Byte`, `string`) over legacy `Integer`, `Double`, and `AnsiString`.
 - **Strings**: Strings are 0-based byte sequences (`S[0]` is the first byte; `Pos(Sub, S)` returns `-1` when absent).
 
-Generated bindings (`bindings/src/main/pascal/xcb*.pas`, `x11_keysymdef.pas`) are leaves generated from C headers; keep their regeneration headers intact and do not reformat them.
-
 ---
 
 ## 2. Mandatory Empty Parentheses `()` on Zero-Parameter Routines
@@ -133,7 +131,7 @@ end;
 
 ### Dependencies
 
-Core `florialib` modules (`bindings/` through `toolkit/`) have zero external Pascal package dependencies. Optional `ftml/` (`floria-ftml`) depends on `floriajs` installed in `~/.pasbuild/repository/`.
+Core `florialib` modules (`core/` through `toolkit/`) have zero external Pascal package dependencies. Optional `ftml/` (`floria-ftml`) depends on `floriajs` installed in `~/.pasbuild/repository/`.
 
 ### Commands
 
@@ -141,11 +139,11 @@ Core `florialib` modules (`bindings/` through `toolkit/`) have zero external Pas
 # Repository checks (unit headers, doc links, clean dependency policy)
 python3 scripts/check-repo.py
 
-# Install all 12 modules and ftml_embed to ~/.pasbuild/repository/
+# Install all 11 modules and ftml_embed to ~/.pasbuild/repository/
 ./build.sh install
 
-# Run all 12 module test suites
-DISPLAY=:0 LD_LIBRARY_PATH="/home/afumi/.local/usr/lib/x86_64-linux-gnu${LD_LIBRARY_PATH:+:${LD_LIBRARY_PATH}}" ./build.sh test
+# Run all 11 module test suites
+DISPLAY=:0 ./build.sh test
 
 # Run tests on a single module during iteration
 DISPLAY=:0 pasbuild test -m floria-toolkit --compiler ~/.local/bin/blaise

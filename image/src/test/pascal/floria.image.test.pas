@@ -11,6 +11,9 @@ interface
 
 uses
   Classes, SysUtils, Streams, blaise.testing, Floria.Blend, Floria.Image.Core,
+  Floria.Compression.BitStream,
+  Floria.Compression.Zlib,
+  Floria.Hash.CRC,
   Floria.Image.BMP,
   Floria.Image.PNG,
   Floria.Image.GIF,
@@ -49,6 +52,9 @@ type
     procedure TestAPNGAnimationDecode();
     procedure TestStaticFallbackOnAnimatedGIF();
     procedure TestStaticFallbackOnAnimatedPNG();
+    procedure TestPNGSubByteGrayscaleAndTrns();
+    procedure TestPNG16BitAndTrns();
+    procedure TestPNGInvalidBitDepthRejected();
   end;
 
 implementation
@@ -859,6 +865,226 @@ begin
     AssertEquals('Static fallback PNG width', 32, Img.Width);
     AssertEquals('Static fallback PNG height', 32, Img.Height);
     AssertNotNil('Static fallback pixel buffer', Img.PixelBuffer);
+  finally
+    Img := nil;
+  end;
+end;
+
+function BuildSyntheticPNG(const AW, AH: Int32; const ABitDepth, AColorType: Byte;
+  const ARawScanlines, ATrnsData: TBytes): TBytes;
+var
+  OutStr: TMemoryOutputStream;
+  Sig: array[0..7] of Byte;
+  IHDR: array[0..12] of Byte;
+  IDAT: TBytes;
+
+  procedure WriteBE32(const AVal: UInt32);
+  var
+    B: array[0..3] of Byte;
+  begin
+    B[0] := Byte((AVal shr 24) and $FF);
+    B[1] := Byte((AVal shr 16) and $FF);
+    B[2] := Byte((AVal shr 8) and $FF);
+    B[3] := Byte(AVal and $FF);
+    OutStr.Write(@B[0], 4);
+  end;
+
+  procedure WritePNGChunk(const ATag: string; const AData: Pointer; const ALen: Int32);
+  var
+    TagB: array[0..3] of Byte;
+    CRC: UInt32;
+  begin
+    WriteBE32(UInt32(ALen));
+    TagB[0] := Byte(Ord(ATag[0]));
+    TagB[1] := Byte(Ord(ATag[1]));
+    TagB[2] := Byte(Ord(ATag[2]));
+    TagB[3] := Byte(Ord(ATag[3]));
+    OutStr.Write(@TagB[0], 4);
+    CRC := UpdateCRC32(0, @TagB[0], 4);
+    if (ALen > 0) and (AData <> nil) then
+    begin
+      OutStr.Write(AData, ALen);
+      CRC := UpdateCRC32(CRC, AData, ALen);
+    end;
+    WriteBE32(CRC);
+  end;
+
+begin
+  OutStr := TMemoryOutputStream.Create();
+  try
+    Sig[0] := $89; Sig[1] := $50; Sig[2] := $4E; Sig[3] := $47;
+    Sig[4] := $0D; Sig[5] := $0A; Sig[6] := $1A; Sig[7] := $0A;
+    OutStr.Write(@Sig[0], 8);
+
+    IHDR[0] := Byte((AW shr 24) and $FF);
+    IHDR[1] := Byte((AW shr 16) and $FF);
+    IHDR[2] := Byte((AW shr 8) and $FF);
+    IHDR[3] := Byte(AW and $FF);
+    IHDR[4] := Byte((AH shr 24) and $FF);
+    IHDR[5] := Byte((AH shr 16) and $FF);
+    IHDR[6] := Byte((AH shr 8) and $FF);
+    IHDR[7] := Byte(AH and $FF);
+    IHDR[8] := ABitDepth;
+    IHDR[9] := AColorType;
+    IHDR[10] := 0;
+    IHDR[11] := 0;
+    IHDR[12] := 0;
+    WritePNGChunk('IHDR', @IHDR[0], 13);
+
+    if Length(ATrnsData) > 0 then
+      WritePNGChunk('tRNS', @ATrnsData[0], Length(ATrnsData));
+
+    IDAT := ZlibCompress(@ARawScanlines[0], Length(ARawScanlines));
+    if Length(IDAT) > 0 then
+      WritePNGChunk('IDAT', @IDAT[0], Length(IDAT));
+
+    WritePNGChunk('IEND', nil, 0);
+
+    SetLength(Result, OutStr.FSize);
+    if OutStr.FSize > 0 then
+      Move(PByte(OutStr.FBuf)^, Result[0], OutStr.FSize);
+  finally
+    OutStr := nil;
+  end;
+end;
+
+procedure TFloriaImageTest.TestPNGSubByteGrayscaleAndTrns();
+var
+  Raw, Trns, Png: TBytes;
+  Img: TFloriaImage;
+  Pix: TBgraPixel;
+begin
+  // 1-bit grayscale: 4x1 pixels [0, 1, 0, 1] -> packed byte %01010000 = $50, tRNS = 1
+  SetLength(Raw, 2);
+  Raw[0] := 0;
+  Raw[1] := $50;
+  SetLength(Trns, 2);
+  Trns[0] := 0; Trns[1] := 1;
+  Png := BuildSyntheticPNG(4, 1, 1, 0, Raw, Trns);
+  Img := TFloriaImage.CreateFromMemory(@Png[0], Length(Png));
+  try
+    AssertEquals('1-bit PNG width', 4, Img.Width);
+    AssertEquals('1-bit PNG height', 1, Img.Height);
+    Pix := Img.GetPixel(0, 0);
+    AssertEquals('1-bit pixel 0 R', 0, Pix.R);
+    AssertEquals('1-bit pixel 0 A', 255, Pix.A);
+    Pix := Img.GetPixel(1, 0);
+    AssertEquals('1-bit pixel 1 R', 255, Pix.R);
+    AssertEquals('1-bit pixel 1 A (tRNS)', 0, Pix.A);
+    Pix := Img.GetPixel(2, 0);
+    AssertEquals('1-bit pixel 2 A', 255, Pix.A);
+    Pix := Img.GetPixel(3, 0);
+    AssertEquals('1-bit pixel 3 A (tRNS)', 0, Pix.A);
+  finally
+    Img := nil;
+  end;
+
+  // 2-bit grayscale: 4x1 pixels [0, 1, 2, 3] -> packed byte %00011011 = $1B, tRNS = 2
+  SetLength(Raw, 2);
+  Raw[0] := 0;
+  Raw[1] := $1B;
+  SetLength(Trns, 2);
+  Trns[0] := 0; Trns[1] := 2;
+  Png := BuildSyntheticPNG(4, 1, 2, 0, Raw, Trns);
+  Img := TFloriaImage.CreateFromMemory(@Png[0], Length(Png));
+  try
+    AssertEquals('2-bit PNG width', 4, Img.Width);
+    AssertEquals('2-bit pixel 0 R', 0, Img.GetPixel(0, 0).R);
+    AssertEquals('2-bit pixel 0 A', 255, Img.GetPixel(0, 0).A);
+    AssertEquals('2-bit pixel 1 R', 85, Img.GetPixel(1, 0).R);
+    AssertEquals('2-bit pixel 1 A', 255, Img.GetPixel(1, 0).A);
+    AssertEquals('2-bit pixel 2 A (tRNS)', 0, Img.GetPixel(2, 0).A);
+    AssertEquals('2-bit pixel 3 R', 255, Img.GetPixel(3, 0).R);
+    AssertEquals('2-bit pixel 3 A', 255, Img.GetPixel(3, 0).A);
+  finally
+    Img := nil;
+  end;
+
+  // 4-bit grayscale: 2x1 pixels [3, 15] -> packed byte $3F, tRNS = 3
+  SetLength(Raw, 2);
+  Raw[0] := 0;
+  Raw[1] := $3F;
+  SetLength(Trns, 2);
+  Trns[0] := 0; Trns[1] := 3;
+  Png := BuildSyntheticPNG(2, 1, 4, 0, Raw, Trns);
+  Img := TFloriaImage.CreateFromMemory(@Png[0], Length(Png));
+  try
+    AssertEquals('4-bit PNG width', 2, Img.Width);
+    AssertEquals('4-bit pixel 0 A (tRNS)', 0, Img.GetPixel(0, 0).A);
+    AssertEquals('4-bit pixel 1 R', 255, Img.GetPixel(1, 0).R);
+    AssertEquals('4-bit pixel 1 A', 255, Img.GetPixel(1, 0).A);
+  finally
+    Img := nil;
+  end;
+end;
+
+procedure TFloriaImageTest.TestPNG16BitAndTrns();
+var
+  Raw, Trns, Png: TBytes;
+  Img: TFloriaImage;
+  Pix: TBgraPixel;
+begin
+  // 16-bit grayscale: 2x1 pixels [$1234, $1256], tRNS = $1234
+  SetLength(Raw, 5);
+  Raw[0] := 0;
+  Raw[1] := $12; Raw[2] := $34;
+  Raw[3] := $12; Raw[4] := $56;
+  SetLength(Trns, 2);
+  Trns[0] := $12; Trns[1] := $34;
+  Png := BuildSyntheticPNG(2, 1, 16, 0, Raw, Trns);
+  Img := TFloriaImage.CreateFromMemory(@Png[0], Length(Png));
+  try
+    AssertEquals('16-bit gray PNG width', 2, Img.Width);
+    Pix := Img.GetPixel(0, 0);
+    AssertEquals('16-bit gray pixel 0 R', $12, Pix.R);
+    AssertEquals('16-bit gray pixel 0 A (tRNS exact 16-bit match)', 0, Pix.A);
+    Pix := Img.GetPixel(1, 0);
+    AssertEquals('16-bit gray pixel 1 R', $12, Pix.R);
+    AssertEquals('16-bit gray pixel 1 A (different low byte)', 255, Pix.A);
+  finally
+    Img := nil;
+  end;
+
+  // 16-bit RGB: 2x1 pixels [($1122,$3344,$5566), ($1199,$3344,$5566)], tRNS = ($1122,$3344,$5566)
+  SetLength(Raw, 13);
+  Raw[0] := 0;
+  Raw[1] := $11; Raw[2] := $22; Raw[3] := $33; Raw[4] := $44; Raw[5] := $55; Raw[6] := $66;
+  Raw[7] := $11; Raw[8] := $99; Raw[9] := $33; Raw[10] := $44; Raw[11] := $55; Raw[12] := $66;
+  SetLength(Trns, 6);
+  Trns[0] := $11; Trns[1] := $22;
+  Trns[2] := $33; Trns[3] := $44;
+  Trns[4] := $55; Trns[5] := $66;
+  Png := BuildSyntheticPNG(2, 1, 16, 2, Raw, Trns);
+  Img := TFloriaImage.CreateFromMemory(@Png[0], Length(Png));
+  try
+    AssertEquals('16-bit RGB PNG width', 2, Img.Width);
+    Pix := Img.GetPixel(0, 0);
+    AssertEquals('16-bit RGB pixel 0 R', $11, Pix.R);
+    AssertEquals('16-bit RGB pixel 0 G', $33, Pix.G);
+    AssertEquals('16-bit RGB pixel 0 B', $55, Pix.B);
+    AssertEquals('16-bit RGB pixel 0 A (tRNS)', 0, Pix.A);
+    Pix := Img.GetPixel(1, 0);
+    AssertEquals('16-bit RGB pixel 1 R', $11, Pix.R);
+    AssertEquals('16-bit RGB pixel 1 A (different low byte)', 255, Pix.A);
+  finally
+    Img := nil;
+  end;
+end;
+
+procedure TFloriaImageTest.TestPNGInvalidBitDepthRejected();
+var
+  Raw, Trns, Png: TBytes;
+  Img: TFloriaImage;
+begin
+  SetLength(Raw, 2);
+  Raw[0] := 0;
+  Raw[1] := 0;
+  SetLength(Trns, 0);
+  Png := BuildSyntheticPNG(2, 1, 3, 0, Raw, Trns);
+  Img := TFloriaImage.CreateFromMemory(@Png[0], Length(Png));
+  try
+    AssertEquals('Invalid bit depth 3 rejected (Width=0)', 0, Img.Width);
+    AssertEquals('Invalid bit depth 3 rejected (Height=0)', 0, Img.Height);
   finally
     Img := nil;
   end;

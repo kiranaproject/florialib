@@ -3,7 +3,7 @@ program TestRunner;
 
 uses
   Floria.DynLib, Classes, SysUtils, Math, Floria.Geometry, Floria.Blend, blaise.testing, blaise.testing.runner.text,
-  xcb,
+  Floria.X11.Wire, Floria.X11.Core,
   Floria.SVG.DOM,
   Floria.SVG.Parser,
   Floria.Toolkit.Types, Floria.Toolkit.Css, Floria.Image.Core, Floria.Image.BMP, Floria.Image.PNG, Floria.Image.GIF, Floria.Image.JPEG, Floria.Image.WebP, Floria.Image.Blur,
@@ -99,6 +99,7 @@ type
     procedure TestCanvasRoundedRectClipping();
     procedure TestWindowButton();
     procedure TestSwitch();
+    procedure TestCheckedDisabledSelectors();
     procedure TestHints();
     procedure TestTextWordWrapAndClipping();
     procedure TestButtonIconAndCustomDrawing();
@@ -2418,6 +2419,99 @@ begin
   end;
 end;
 
+procedure TFtDesktopWidgetsTest.TestCheckedDisabledSelectors();
+var
+  cb: TFtCheckBox;
+  rb: TFtRadioButton;
+  sw: TFtSwitch;
+  btn: TFtButton;
+  sheet: TFtStyleSheet;
+  stChecked, stDisabledChecked, stCompound: TFtWidgetStyle;
+  origDark: Boolean;
+begin
+  // 1. Compound pseudo-class resolution in TFtStyleSheet
+  sheet := TFtStyleSheet.Create();
+  try
+    sheet.LoadFromString(
+      'checkbox { background-color: #ffffff; border-color: #94a3b8; color: #1e293b; }' + LineEnding +
+      'checkbox:checked { background-color: #3b82f6; border-color: #2563eb; }' + LineEnding +
+      'checkbox:disabled { color: #94a3b8; opacity: 0.6; }' + LineEnding +
+      'checkbox.custom:checked:disabled { background-color: #93c5fd; }'
+    );
+
+    stChecked := sheet.ResolveStyle('checkbox', '', '', ':checked');
+    stDisabledChecked := sheet.ResolveStyle('checkbox', '', '', ':checked:disabled');
+    stCompound := sheet.ResolveStyle('checkbox', '', 'custom', ':checked:disabled');
+
+    AssertTrue('Checked style has bg color', stChecked.HasBgColor);
+    AssertTrue('Checked+disabled retains checked bg color', stDisabledChecked.HasBgColor);
+    AssertEquals('Checked+disabled bg R matches :checked', stChecked.BgColor.R, stDisabledChecked.BgColor.R, 0.005);
+    AssertEquals('Checked+disabled bg G matches :checked', stChecked.BgColor.G, stDisabledChecked.BgColor.G, 0.005);
+    AssertEquals('Checked+disabled bg B matches :checked', stChecked.BgColor.B, stDisabledChecked.BgColor.B, 0.005);
+    AssertTrue('Checked+disabled applies :disabled opacity', stDisabledChecked.HasOpacity);
+    AssertEquals('Checked+disabled opacity is 0.6', 0.6, stDisabledChecked.Opacity, 0.01);
+    AssertTrue('Checked+disabled applies :disabled text color', stDisabledChecked.HasTextColor);
+    AssertTrue('Checked+disabled text color differs from normal',
+      Abs(stDisabledChecked.TextColor.R - stChecked.TextColor.R) > 0.1);
+    AssertTrue('Specific :checked:disabled rule overrides :checked bg',
+      Abs(stCompound.BgColor.R - (147.0 / 255.0)) < 0.01);
+  finally
+    sheet := nil;
+  end;
+
+  // 2. Widget pseudo-classes, resolved light-mode style, and disabled interaction guards
+  origDark := FtGetDarkMode();
+  FtSetDarkMode(False);
+  try
+    cb := TFtCheckBox.Create(nil);
+    rb := TFtRadioButton.Create(nil);
+    sw := TFtSwitch.Create(nil);
+    btn := TFtButton.Create(nil);
+    try
+      cb.Checked := True;
+      AssertEquals('CheckBox checked pseudo-class', ':checked', cb.GetStatePseudoClass());
+      stChecked := FtGetStyleSheet().ResolveStyle(cb.GetElementType(), '', '', cb.GetStatePseudoClass());
+
+      cb.Enabled := False;
+      AssertEquals('CheckBox checked+disabled pseudo-class', ':checked:disabled', cb.GetStatePseudoClass());
+      stDisabledChecked := cb.GetResolvedStyle();
+      AssertTrue('Disabled checked checkbox keeps non-white accent bg in light mode',
+        stDisabledChecked.HasBgColor and (stDisabledChecked.BgColor.R < 0.95));
+      AssertEquals('Disabled checked checkbox bg matches checked bg R', stChecked.BgColor.R, stDisabledChecked.BgColor.R, 0.01);
+      AssertEquals('Disabled checked checkbox bg matches checked bg G', stChecked.BgColor.G, stDisabledChecked.BgColor.G, 0.01);
+      AssertEquals('Disabled checked checkbox bg matches checked bg B', stChecked.BgColor.B, stDisabledChecked.BgColor.B, 0.01);
+      AssertTrue('Disabled checked checkbox opacity dimmed (< 1.0)', cb.Opacity < 0.99);
+
+      cb.Click();
+      AssertTrue('Disabled checkbox ignores Click()', cb.Checked);
+      cb.Checked := False;
+      AssertEquals('CheckBox unchecked+disabled pseudo-class', ':disabled', cb.GetStatePseudoClass());
+
+      rb.Checked := True;
+      rb.Enabled := False;
+      AssertEquals('RadioButton checked+disabled pseudo-class', ':checked:disabled', rb.GetStatePseudoClass());
+
+      sw.Checked := True;
+      sw.Enabled := False;
+      AssertEquals('Switch checked+disabled pseudo-class', ':checked:disabled', sw.GetStatePseudoClass());
+      sw.Click();
+      AssertTrue('Disabled switch ignores Click()', sw.Checked);
+
+      btn.CanToggle := True;
+      btn.Toggled := True;
+      btn.Enabled := False;
+      AssertEquals('Toggle button checked+disabled pseudo-class', ':checked:disabled', btn.GetStatePseudoClass());
+    finally
+      cb := nil;
+      rb := nil;
+      sw := nil;
+      btn := nil;
+    end;
+  finally
+    FtSetDarkMode(origDark);
+  end;
+end;
+
 procedure TFtDesktopWidgetsTest.TestHints();
 var
   w: TFtWidget;
@@ -4027,7 +4121,12 @@ begin
     AssertTrue('EGL Window is hardware accelerated', win.IsHardwareAccelerated);
     AssertTrue('EGLDisplay is non-null', win.EGLDisplay <> nil);
     AssertTrue('EGLContext is non-null', win.EGLContext <> nil);
-    AssertTrue('EGLSurface is non-null', win.EGLSurface <> nil);
+    AssertTrue('EGLSurface non-null or DRI3/GBM surfaceless active',
+      (win.EGLSurface <> nil) or win.IsDRI3Active);
+    if win.IsDRI3Active then
+      AssertFalse('DRI3/GBM path does not open libX11 display', FtEGLHasX11DisplayOpened());
+    if GetEnvironmentVariable('FLORIA_REQUIRE_DRI3') = '1' then
+      AssertTrue('FLORIA_REQUIRE_DRI3=1 requires active DRI3/GBM swapchain', win.IsDRI3Active);
     AssertEquals('Default swap interval is 1', 1, win.SwapInterval);
 
     win.SwapInterval := 0;
@@ -6345,34 +6444,36 @@ end;
 // dispatch rather than calling an internal method.
 procedure SendButtonPress(AWindow: TFtCustomWindow; AX, AY, AButton: Int32);
 var
-  ev: xcb_button_press_event_t;
-  winId: xcb_window_t;
-  reply: Pxcb_get_input_focus_reply_t;
+  evRaw: array[0..31] of Byte;
+  winId: UInt32;
+  cookie: TX11Cookie;
+  reply: Floria.X11.Wire.TBytes;
+  err: TX11RawError;
 begin
-  winId := xcb_window_t(UInt(AWindow.GetNativeHandle()));
+  winId := UInt32(UInt(AWindow.GetNativeHandle()));
   if (winId = 0) or not Assigned(GConnection) then Exit;
 
-  FillByte(ev, SizeOf(ev), 0);
-  ev.response_type := XCB_BUTTON_PRESS;
-  ev.detail := AButton;
-  ev.event := winId;
-  ev.event_x := AX;
-  ev.event_y := AY;
-  ev.same_screen := 1;
+  FillByte(evRaw, SizeOf(evRaw), 0);
+  evRaw[0] := X11_EV_BUTTON_PRESS;
+  evRaw[1] := Byte(AButton);
+  // ev.event (offset 12 LE)
+  evRaw[12] := Byte(winId and $FF);
+  evRaw[13] := Byte((winId shr 8) and $FF);
+  evRaw[14] := Byte((winId shr 16) and $FF);
+  evRaw[15] := Byte((winId shr 24) and $FF);
+  // ev.event_x (offset 24..25 LE), ev.event_y (offset 26..27 LE)
+  evRaw[24] := Byte(Int16(AX) and $FF);
+  evRaw[25] := Byte((Int16(AX) shr 8) and $FF);
+  evRaw[26] := Byte(Int16(AY) and $FF);
+  evRaw[27] := Byte((Int16(AY) shr 8) and $FF);
+  evRaw[30] := 1; // same_screen = 1
 
-  // Send on the toolkit's own connection. A second connection would make this a
-  // cross-client delivery, and the event could still be in flight when the pump below
-  // runs, which turns the test into a race.
-  xcb_send_event(GConnection, 0, winId, XCB_EVENT_MASK_BUTTON_PRESS, PChar(@ev));
-  xcb_flush(GConnection);
+  // Send on the toolkit's own connection and round-trip GetInputFocus before pumping.
+  X11SendEvent32(GConnection, winId, False, X11_EVENT_MASK_BUTTON_PRESS, @evRaw[0]);
+  GConnection.Flush();
 
-  // Round-trip before pumping. xcb_poll_for_event only reads what has already arrived,
-  // so without this the server may not have queued the synthetic event yet and the pump
-  // returns with nothing, which looks exactly like a dispatch bug.
-  reply := xcb_get_input_focus_reply(GConnection,
-    xcb_get_input_focus(GConnection), nil);
-  if reply <> nil then
-    c_free(reply);
+  if GConnection.SendRequest(43, 0, nil, 0, xrkReply, cookie) then
+    GConnection.AwaitReply(cookie, reply, err);
 
   FtBackendProcessEvents();
 end;

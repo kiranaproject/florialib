@@ -5,7 +5,7 @@
 `Floria.Canvas.CPU` is a pure Object Pascal 2D vector and raster graphics canvas built on top of **`Floria.Raster.*`** (scanline cell rasterization, direct stroking, gradients, bilinear image sampling) and integrated natively with `florialib`'s core units:
 - **`Floria.Canvas.CPU`**: 2D anti-aliased canvas rendering to 32-bit BGRA raster buffers (`TFloriaImage` / `TFloriaRasterBuffer`).
 - **`Floria.Image.Blur`**: Multi-pass downsampled box blur with bilinear reconstruction and rounded corner masking.
-- **`Floria.Font.FreeType` & `Floria.Font`**: Dynamic `libfreetype.so.6` font engine and glyph cache with DPI scaling, stem darkening, and fallback chaining.
+- **`Floria.Font.Engine` & `Floria.Font`**: Pure Object Pascal TrueType/CFF font engine and glyph cache with DPI scaling, stem darkening, and fallback chaining (no `libfreetype` dependency).
 - **`Floria.SVG.Rasterizer`**: Vector rasterizer that maps `TSVGDocument` and `TSVGElement` scenes directly onto `Floria.Canvas.CPU`.
 
 ```
@@ -23,7 +23,7 @@
   ┌───────────────────┐   ┌───────────────────┐ ┌───────────────────┐  ┌───────────────────┐
   │ Vector Primitives │   │ Floria.Image.Blur │ │    Floria.Font    │  │ Floria.SVG.Raster │
   ├───────────────────┤   ├───────────────────┤ ├───────────────────┤  ├───────────────────┤
-  │ • Lines & Rects   │   │ • Fast box blur   │ │ • FreeType Cache  │  │ • SVG DOM render  │
+  │ • Lines & Rects   │   │ • Fast box blur   │ │ • Glyph Cache     │  │ • SVG DOM render  │
   │ • Rounded corners │   │ • Rounded rect    │ │ • DPI scaling     │  │ • Linear / Radial │
   │ • Outlines & Join │   │ • Zero artifacts  │ │ • CJK Fallback    │  │   gradient LUTs   │
   │ • Drop shadows    │   │ • SIMD-friendly   │ │ • Gamma / dark    │  │ • Path curves     │

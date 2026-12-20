@@ -5,8 +5,10 @@
 > have since landed: first-party CPU vector rasterization (`Floria.Raster.*`,
 > `Floria.Canvas.CPU`), `Floria.ColorSpace`, `Floria.Raster.Filter`,
 > `Floria.Path.*`, `Floria.Text.Paragraph`, `Floria.DisplayList.*`, and the
-> `Floria.GPU.*` / `Floria.Canvas.GL` pipeline. AggPas (`agg_*`) references in
-> the baseline section reflect the state at initial drafting.
+> `Floria.GPU.*` / `Floria.Canvas.GL` pipeline. Earlier AggPas (`agg_*`) and
+> dynamic `libfreetype` references in the baseline and early phase notes reflect
+> the state at initial drafting; both have since been replaced by first-party
+> Object Pascal implementations.
 
 ## 1. Executive Summary & Vision
 
@@ -355,8 +357,8 @@ See the engineering specification in [**First-Party CPU Rasterizer and AggPas Re
   - Replaced `agg_rendering_buffer`, `agg_pixfmt`, and `agg_color` dependencies with `TFloriaRasterBuffer` and direct 29-mode span compositing (`FloriaBlendSpanSolid`, `FloriaBlendSpanColors`).
 - **4.2 Core Analytic Scanline Rasterizer (`Floria.Raster.*`)** — [COMPLETED]:
   - Implemented 24.8 fixed-point 256-level analytic AA cell accumulation (`Floria.Raster.Cells`), nonzero/even-odd winding sweep (`Floria.Raster.Scanline`), curve flattening (`Floria.Raster.Path`), direct polyline stroker (`Floria.Raster.Stroke`), gradient stop LUTs (`Floria.Raster.Gradient`), and bilinear image span sampling (`Floria.Raster.Span`).
-- **4.3 Dynamic FreeType Binding and Glyph Cache (`Floria.Font.FreeType`, `Floria.Font`, `Floria.Text.Emoji`)** — [COMPLETED]:
-  - Replaced `agg_font_freetype*`, `agg_font_cache_manager`, and `agg_gamma_functions` with dynamic `libfreetype.so.6` `dynlibs` bindings and `TFloriaFreeTypeFont` supporting grayscale bitmaps, EM-scaled metrics, gamma LUTs, outline decomposition, and `FT_LOAD_COLOR` emoji strikes.
+- **4.3 Font Engine and Glyph Cache (`Floria.Font.SFNT`, `Floria.Font.CFF`, `Floria.Font.Raster`, `Floria.Font.Engine`, `Floria.Font`, `Floria.Text.Emoji`)** — [COMPLETED]:
+  - Replaced `agg_font_freetype*`, `agg_font_cache_manager`, and `agg_gamma_functions` first with dynamic `libfreetype` bindings and then with a first-party pure Object Pascal sfnt/TrueType/CFF parser, 24.8 fixed-point analytic glyph rasterizer, `hmtx`/`kern` metrics, and CBDT/CBLC/PNG color emoji support. No `libfreetype` runtime dependency remains.
 - **4.4 Native CPU Canvas (`Floria.Canvas.CPU`) and Dual-Backend Parity** — [COMPLETED]:
   - Implemented `TFloriaCanvasCPU` (`class(TFloriaCanvas)`) and verified sub-pixel AA parity against `TFloriaCanvasAgg` golden renders.
 - **4.5 Downstream Consumer Cutover** — [COMPLETED]:

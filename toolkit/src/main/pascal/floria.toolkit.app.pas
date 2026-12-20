@@ -17,7 +17,7 @@ interface
 
 uses
   Classes, SysUtils, Math,
-  xcb, xcb_keysyms,
+  Floria.X11.Wire, Floria.X11.Keyboard,
   Floria.Font, Floria.Image.Core,
   Floria.Toolkit.Types, Floria.Toolkit.Canvas, Floria.Toolkit.Widget,
   Floria.Toolkit.Window, Floria.Toolkit.Backend.X11, Floria.Toolkit.Backend.EGL,
@@ -85,9 +85,9 @@ type
     procedure ClearEventFilter();
     static procedure RegisterRuntimeTick(ACallback: TFtRuntimeTickEvent);
     static procedure UnregisterRuntimeTick(ACallback: TFtRuntimeTickEvent);
-    function  X11Connection(): Pxcb_connection_t;
-    function  X11Screen(): Pxcb_screen_t;
-    function  X11KeySymbols(): Pxcb_key_symbols_t;
+    function  X11Connection(): TX11Connection;
+    function  X11Screen(): TX11ScreenInfo;
+    function  X11KeySymbols(): TX11KeySymbols;
 
     { Themes & Styling }
     function  HasDarkMode(const AThemeName: string): Boolean;
@@ -271,17 +271,17 @@ begin
   FtClearEventFilter();
 end;
 
-function TFtApp.X11Connection(): Pxcb_connection_t;
+function TFtApp.X11Connection(): TX11Connection;
 begin
   Result := GConnection;
 end;
 
-function TFtApp.X11Screen(): Pxcb_screen_t;
+function TFtApp.X11Screen(): TX11ScreenInfo;
 begin
   Result := GScreen;
 end;
 
-function TFtApp.X11KeySymbols(): Pxcb_key_symbols_t;
+function TFtApp.X11KeySymbols(): TX11KeySymbols;
 begin
   Result := GKeySymbols;
 end;

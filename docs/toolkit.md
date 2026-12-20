@@ -86,6 +86,5 @@ end;
 pasbuild install -m floria-toolkit --compiler ~/.local/bin/blaise
 
 # Run floria-toolkit unit tests
-DISPLAY=:0 LD_LIBRARY_PATH="/home/afumi/.local/usr/lib/x86_64-linux-gnu${LD_LIBRARY_PATH:+:${LD_LIBRARY_PATH}}" \
-  pasbuild test -m floria-toolkit --compiler ~/.local/bin/blaise
+DISPLAY=:0 pasbuild test -m floria-toolkit --compiler ~/.local/bin/blaise
 ```

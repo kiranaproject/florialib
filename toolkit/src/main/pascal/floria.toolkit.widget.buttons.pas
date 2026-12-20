@@ -598,18 +598,17 @@ end;
 
 function TFtButton.GetStatePseudoClass(): string;
 begin
+  Result := '';
+  if FCanToggle and FToggled then
+    Result := ':checked';
   if not FEnabled then
-    Result := ':disabled'
+    Result := Result + ':disabled'
   else if FState = ftbsPressed then
-    Result := ':active'
+    Result := Result + ':active'
   else if FState = ftbsHovered then
-    Result := ':hover'
-  else if FCanToggle and FToggled then
-    Result := ':checked'
+    Result := Result + ':hover'
   else if FFocused then
-    Result := ':focus'
-  else
-    Result := '';
+    Result := Result + ':focus';
 end;
 
 function TFtButton.GetEffectiveHint(): string;

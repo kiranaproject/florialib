@@ -3,7 +3,7 @@ unit Floria.Canvas.CPU;
 // Floria.Canvas.CPU
 // =================
 // First-party pure Object Pascal 2D anti-aliased CPU canvas implementing
-// TFloriaCanvas on top of Floria.Raster.*, Floria.Font.FreeType,
+// TFloriaCanvas on top of Floria.Raster.*, Floria.Font.Engine,
 // Floria.Image.Blur, and Floria.Raster.Blend.
 
 
@@ -14,7 +14,7 @@ uses
   Floria.Geometry,
   Floria.Path.Ops,
   Floria.Font,
-  Floria.Font.FreeType,
+  Floria.Font.Engine,
   Floria.Image.Core,
   Floria.Image.Blur,
   Floria.Unicode.BiDi,
@@ -775,7 +775,7 @@ var
   I: Int32;
   CW, CH, CurX, TopY: Float64;
 begin
-  // Minimal rectangle-frame stroke fallback when FreeType font face is unloaded
+  // Minimal rectangle-frame stroke fallback when the font face is unloaded
   if (AText = '') or (FCurrentAlpha <= 0.0) or not FRasterBuf.IsValid() then Exit;
   CH := Max(6.0, ASize);
   CW := CH * 0.55;

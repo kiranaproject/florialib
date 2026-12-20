@@ -5,7 +5,9 @@ Checks:
   * every library unit parses a valid Pascal unit header cleanly;
   * documentation links resolve and do not use machine-specific file:/// URLs;
   * no build artifacts are tracked in git;
-  * zero agg_* or fpgui-framework references remain.
+  * zero agg_* or fpgui-framework references remain;
+  * zero libfreetype C binding references remain;
+  * zero xcb_* / libxcb C binding imports or references remain.
 """
 
 from __future__ import annotations
@@ -106,6 +108,9 @@ def check_dependency_docs() -> None:
         fail("project.xml still declares fpgui-framework dependency")
 
     agg_re = re.compile(r"\bagg_[a-z0-9_]+\b", re.IGNORECASE)
+    freetype_re = re.compile(r"\blibfreetype\b|FT_Init_FreeType|FT_New_Face|FT_Load_Glyph", re.IGNORECASE)
+    xcb_code_re = re.compile(r"\bxcb_[a-z0-9_]+\b|\blibxcb(?:-[a-z0-9_]+)?\b|\bx11_keysymdef\b|\bFloria\.XCB(?:\.[A-Za-z0-9_]+)?\b", re.IGNORECASE)
+    xcb_uses_re = re.compile(r"(?i)^\s*(?:uses|,)?\s*xcb(?:_[a-z0-9_]+)?\b")
     scan_dirs: list[Path] = [ROOT / "tools"]
     for mod in module_dirs():
         scan_dirs.append(mod / "src" / "main" / "pascal")
@@ -117,6 +122,15 @@ def check_dependency_docs() -> None:
             text = path.read_text(encoding="utf-8", errors="replace")
             if agg_re.search(text):
                 fail(f"{path.relative_to(ROOT)}: still references agg_* unit")
+            if freetype_re.search(text):
+                fail(f"{path.relative_to(ROOT)}: still references libfreetype C bindings")
+            for idx, line in enumerate(text.splitlines(), start=1):
+                code = line.split("//", 1)[0].strip()
+                if not code:
+                    continue
+                if xcb_code_re.search(code) or xcb_uses_re.search(code):
+                    fail(f"{path.relative_to(ROOT)}:{idx}: still references XCB binding/library")
+                    break
 
     gemini = (ROOT / "GEMINI.md").read_text(encoding="utf-8", errors="replace")
     if "is not used" not in gemini.lower():

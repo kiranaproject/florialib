@@ -56,8 +56,7 @@ Ensure `floriajs` (`0.3.1-SNAPSHOT` or matching version) is installed in `~/.pas
 
 ```bash
 pasbuild install -m floria-ftml --compiler ~/.local/bin/blaise
-DISPLAY=:0 LD_LIBRARY_PATH="/home/afumi/.local/usr/lib/x86_64-linux-gnu${LD_LIBRARY_PATH:+:${LD_LIBRARY_PATH}}" \
-  pasbuild test -m floria-ftml --compiler ~/.local/bin/blaise
+DISPLAY=:0 pasbuild test -m floria-ftml --compiler ~/.local/bin/blaise
 ```
 
 Planned component imports, repeaters, and animation extensions are specified in [FTML QML-Parity Evolution Roadmap](ftml-qml-parity-roadmap.md).

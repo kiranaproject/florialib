@@ -2,7 +2,7 @@ unit Floria.Font;
 
 // Floria.Font
 // ===========
-// First-party FreeType font engine and glyph cache manager via Floria.Font.FreeType.
+// First-party pure Object Pascal font engine and glyph cache manager via Floria.Font.Engine.
 // Supports DPI scaling, stem darkening (gamma correction), system font detection,
 // fontconfig matching, and fallback font chaining (e.g. CJK glyph fallback).
 
@@ -13,7 +13,7 @@ uses
   SysUtils, Classes, StrUtils, Math, Generics.Collections,
   Floria.DynLib,
   Floria.Unicode.BiDi,
-  Floria.Font.FreeType;
+  Floria.Font.Engine;
 
 const
   FT_LAYOUT_CACHE_BUCKETS = 64;
@@ -53,13 +53,13 @@ type
     Stamp   : UInt64;
   end;
 
-  // TFloriaFont: Encapsulates a loaded FreeType font with metrics and cache
+  // TFloriaFont: Encapsulates a loaded font with metrics and glyph cache
   TFloriaFont = class
   private
     FFamilyName  : string;
     FSize        : Float64;   // Font size in points (pt)
     FDPI         : Float64;   // Monitor DPI
-    FGamma       : Float64;   // Stem gamma factor for FreeType rasterizer
+    FGamma       : Float64;   // Stem gamma factor for glyph rasterizer
     FBold        : Boolean;
     FItalic      : Boolean;
     FFontPath    : string;

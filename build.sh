@@ -38,8 +38,6 @@ if [ -z "${BLAISE_BIN}" ] || [ ! -x "${BLAISE_BIN}" ]; then
   fi
 fi
 
-export LIBRARY_PATH="/home/afumi/.local/usr/lib/x86_64-linux-gnu${LIBRARY_PATH:+:${LIBRARY_PATH}}"
-
 if [ -z "${BLAISE_BIN}" ]; then
   echo "Error: Blaise compiler binary not found in PATH or ~/.local/bin/blaise" >&2
   exit 1

@@ -21,10 +21,6 @@
 
   <dependencies>
     <dependency>
-      <name>floria-bindings</name>
-      <version>0.3.1-SNAPSHOT</version>
-    </dependency>
-    <dependency>
       <name>floria-core</name>
       <version>0.3.1-SNAPSHOT</version>
     </dependency>
@@ -57,7 +53,7 @@
       <version>0.3.1-SNAPSHOT</version>
     </dependency>
     <dependency>
-      <name>floria-xcb</name>
+      <name>floria-x11</name>
       <version>0.3.1-SNAPSHOT</version>
     </dependency>
     <dependency>

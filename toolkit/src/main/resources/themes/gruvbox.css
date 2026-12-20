@@ -56,6 +56,11 @@ switch:checked {
     border-color: #fabd2f;
 }
 
+switch:disabled {
+    color: #928374;
+    opacity: 0.6;
+}
+
 label {
     color: #ebdbb2;
 }
@@ -109,6 +114,11 @@ checkbox, radio {
 checkbox:checked, radio:checked {
     background-color: #d79921;
     border-color: #fabd2f;
+}
+
+checkbox:disabled, radio:disabled {
+    color: #928374;
+    opacity: 0.6;
 }
 
 combobox {

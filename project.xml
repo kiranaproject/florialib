@@ -17,7 +17,6 @@
   </compilers>
 
   <modules>
-    <module>bindings</module>
     <module>core</module>
     <module>path</module>
     <module>image</module>
@@ -26,7 +25,7 @@
     <module>canvas</module>
     <module>svg</module>
     <module>gpu</module>
-    <module>xcb</module>
+    <module>x11</module>
     <module>toolkit</module>
     <module>ftml</module>
   </modules>

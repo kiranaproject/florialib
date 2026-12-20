@@ -123,6 +123,7 @@ begin
       FtGetAnimator().UnregisterContinuous(Self);
     end;
     FState := ftbsNormal;
+    FIsMouseDown := False;
     Invalidate();
   end;
 end;
@@ -224,18 +225,17 @@ end;
 
 function TFtSwitch.GetStatePseudoClass(): string;
 begin
+  Result := '';
+  if FChecked then
+    Result := ':checked';
   if not FEnabled then
-    Result := ':disabled'
-  else if FChecked then
-    Result := ':checked'
+    Result := Result + ':disabled'
   else if FState = ftbsPressed then
-    Result := ':active'
+    Result := Result + ':active'
   else if FState = ftbsHovered then
-    Result := ':hover'
+    Result := Result + ':hover'
   else if FFocused then
-    Result := ':focus'
-  else
-    Result := '';
+    Result := Result + ':focus';
 end;
 
 function TFtSwitch.GetPreferredWidth(): Int32;
@@ -282,6 +282,7 @@ end;
 
 procedure TFtSwitch.MouseEnter();
 begin
+  if not FEnabled then Exit;
   if FIsMouseDown then
     FState := ftbsPressed
   else
@@ -305,7 +306,7 @@ procedure TFtSwitch.MouseDown(AX, AY: Int32; AButton: Int32);
 begin
   if (AButton in [4, 5, 6, 7]) and Assigned(Parent) then
     Parent.MouseDown(AX, AY, AButton);
-  if AButton = 1 then
+  if (AButton = 1) and FEnabled then
   begin
     FIsMouseDown := True;
     FState := ftbsPressed;
@@ -316,7 +317,7 @@ end;
 
 procedure TFtSwitch.MouseUp(AX, AY: Int32; AButton: Int32);
 begin
-  if AButton = 1 then
+  if (AButton = 1) and FIsMouseDown and FEnabled then
   begin
     FIsMouseDown := False;
     if (AX >= X) and (AX < X + Width) and (AY >= Y) and (AY < Y + Height) then
@@ -330,6 +331,7 @@ end;
 
 procedure TFtSwitch.Click();
 begin
+  if not FEnabled then Exit;
   Toggle();
 end;
 
@@ -495,6 +497,7 @@ end;
 procedure TFtSwitch.KeyDown(AKeySym: UInt32; AState: UInt32; const AChar: string);
 begin
   inherited KeyDown(AKeySym, AState, AChar);
+  if not FEnabled then Exit;
   // Space ($20), Return ($FF0D), Enter ($FF8D) -> Toggle
   if (AKeySym = $20) or (AKeySym = $FF0D) or (AKeySym = $FF8D) then
   begin

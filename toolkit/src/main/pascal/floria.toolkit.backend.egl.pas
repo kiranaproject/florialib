@@ -16,9 +16,9 @@ unit Floria.Toolkit.Backend.EGL;
 interface
 
 uses
-  Floria.DynLib, SysUtils, Classes, Floria.Geometry, Floria.DynLib,
+  Floria.DynLib, SysUtils, Classes, Floria.Geometry,
   Floria.EGL, Floria.GL, Floria.Canvas, Floria.Canvas.CPU, Floria.Canvas.GL,
-  xcb,
+  Floria.X11.Wire, Floria.X11.Core, Floria.X11.DRI3, Floria.X11.Present,
   Floria.Toolkit.Types, Floria.Toolkit.Canvas, Floria.Toolkit.Widget, Floria.Toolkit.Window, Floria.Toolkit.Backend.X11, Floria.Toolkit.Theme, Floria.Toolkit.CSS;
 
 const
@@ -50,6 +50,15 @@ const
 
 type
   TFtGLDrawEvent = procedure(Sender: TObject; AWidth, AHeight: Int32) of object;
+
+  TDRI3SwapSlot = record
+    TexId    : UInt32;
+    FboId    : UInt32;
+    PixmapId : UInt32;
+    Width    : Int32;
+    Height   : Int32;
+    Busy     : Boolean;
+  end;
 
   // OpenGL ES 2.0 / GL Function pointer types
   TglViewport = procedure(x, y, width, height: cint); cdecl;
@@ -108,9 +117,29 @@ type
     FCanvasGL           : TFtCanvasGL;
     FOnGLDraw           : TFtGLDrawEvent;
 
+    // Zero-libX11 DRI3 + Present + GBM/DMA-BUF presentation state
+    FDRI3Active         : Boolean;
+    FUseGBMContext      : Boolean;
+    FPresentEventId     : UInt32;
+    FPresentSerial      : UInt32;
+    FDRI3Slots          : array[0..2] of TDRI3SwapSlot;
+    FDRI3NextSlot       : Int32;
+    FRenderFBO          : UInt32;
+    FRenderTex          : UInt32;
+    FRenderW            : Int32;
+    FRenderH            : Int32;
+
     function InitEGL(): Boolean;
+    function TryInitEGL_DRI3(): Boolean;
+    function InitEGL_X11(): Boolean;
     procedure InitEGLState();
     procedure CleanupEGL();
+    procedure CleanupDRI3Resources();
+    function EnsureRenderTarget(AW, AH: Int32): Boolean;
+    function AcquireDRI3Slot(AW, AH: Int32): Int32;
+    procedure PresentDRI3Slot(ASlotIdx: Int32);
+    procedure DrawTexturedQuad(ATexId: UInt32; AFlipForTopOriginFBO: Boolean;
+      AW, AH, ASurfW, ASurfH: Int32);
     function InitGLPipeline(): Boolean;
     procedure CleanupGLPipeline();
     procedure UpdateTexture(dirtyX, dirtyY, dirtyW, dirtyH: Int32; isPartial: Boolean);
@@ -119,6 +148,7 @@ type
   protected
     procedure PresentPixels(dirtyX, dirtyY, dirtyW, dirtyH: Int32; isPartial: Boolean); override;
   public
+    procedure HandleRawEvent(const ARaw: TX11Bytes); override;
     constructor Create(W, H: Int32; const ATitle: string = ''); reintroduce;
     constructor CreateEGL(W, H: Int32; const ATitle: string = '');
     destructor Destroy(); override;
@@ -132,6 +162,7 @@ type
     procedure SetHardwareAccelerated(AValue: Boolean); override;
 
     property IsHardwareAccelerated: Boolean read FHardwareAccelerated write SetHardwareAccelerated;
+    property IsDRI3Active: Boolean read FDRI3Active;
     property DirectGPUMode: Boolean read FDirectGPUMode write SetDirectGPUMode;
     property GPURendererMode: Boolean read FGPURendererMode;
     property CanvasGL: TFtCanvasGL read FCanvasGL;
@@ -148,6 +179,7 @@ type
 function FtEGLIsAvailable(): Boolean;
 function FtEnableEGLBackend(AEnable: Boolean = True; AForce: Boolean = False): Boolean;
 function FtIsEGLEnabled(): Boolean;
+function FtEGLHasX11DisplayOpened(): Boolean;
 
 implementation
 
@@ -159,6 +191,18 @@ end;
 type
   TXOpenDisplay = function(name: PChar): Pointer; cdecl;
   TXCloseDisplay = function(dpy: Pointer): cint; cdecl;
+  TgbmCreateDevice = function(fd: cint): Pointer; cdecl;
+  TgbmDeviceDestroy = procedure(gbm: Pointer); cdecl;
+  TeglExportDMABUFImageQueryMESA = function(dpy: EGLDisplay; image: EGLImage;
+    fourcc, num_planes: Pointer; modifiers: Pointer): EGLBoolean; cdecl;
+  TeglExportDMABUFImageMESA = function(dpy: EGLDisplay; image: EGLImage;
+    fds, strides, offsets: Pointer): EGLBoolean; cdecl;
+  TglFinish = procedure(); cdecl;
+  TglFlush = procedure(); cdecl;
+
+const
+  EGL_GL_TEXTURE_2D_KHR = $30B1;
+  DRI3_SLOT_COUNT       = 3;
 
 var
   GX11LibHandle    : TLibHandle = nil;
@@ -169,6 +213,24 @@ var
 
   GSharedEGLDisplay: EGLDisplay = nil;
   GSharedEGLContext: EGLContext = nil;
+
+  // Shared zero-libX11 DRI3/GBM presentation globals
+  GGBMLibHandle        : TLibHandle = nil;
+  GgbmCreateDevice     : TgbmCreateDevice = nil;
+  GgbmDeviceDestroy    : TgbmDeviceDestroy = nil;
+  GSharedDRMFd         : cint = -1;
+  GSharedGBMDevice     : Pointer = nil;
+  GSharedGBMEGLDisplay : EGLDisplay = nil;
+  GSharedGBMEGLContext : EGLContext = nil;
+  GSharedGBMConfig     : EGLConfig = nil;
+  GSharedDRI3Conn      : TX11Connection = nil;
+  GSharedDRI3Info      : TX11DRI3Info;
+  GSharedPresentInfo   : TX11PresentInfo;
+  GSharedGBMProbeDone  : Boolean = False;
+  GSharedGBMAvailable  : Boolean = False;
+
+  GeglExportDMABUFImageQueryMESA: TeglExportDMABUFImageQueryMESA = nil;
+  GeglExportDMABUFImageMESA     : TeglExportDMABUFImageMESA = nil;
 
   GGLESLibHandle   : TLibHandle = nil;
   GGLInitialized   : Boolean = False;
@@ -206,6 +268,8 @@ var
   glDeleteShader          : TglDeleteShader = nil;
   glPixelStorei           : TglPixelStorei = nil;
   glGetError              : TglGetError = nil;
+  glFinish                : TglFinish = nil;
+  glFlush                 : TglFlush = nil;
 
 function AcquireXDisplay(): Pointer;
 const
@@ -239,6 +303,183 @@ end;
 procedure ReleaseXDisplay();
 begin
   // Keep GSharedXDisplay alive for the process lifetime; closed at finalization
+end;
+
+procedure CleanupSharedGBMState();
+begin
+  if GSharedGBMEGLDisplay <> EGL_NO_DISPLAY then
+  begin
+    if GSharedGBMEGLContext <> EGL_NO_CONTEXT then
+    begin
+      eglDestroyContext(GSharedGBMEGLDisplay, GSharedGBMEGLContext);
+      GSharedGBMEGLContext := EGL_NO_CONTEXT;
+    end;
+    eglTerminate(GSharedGBMEGLDisplay);
+    GSharedGBMEGLDisplay := EGL_NO_DISPLAY;
+  end;
+  GSharedGBMConfig := nil;
+
+  if Assigned(GSharedGBMDevice) and Assigned(GgbmDeviceDestroy) then
+  begin
+    GgbmDeviceDestroy(GSharedGBMDevice);
+    GSharedGBMDevice := nil;
+  end;
+  if GSharedDRMFd >= 0 then
+  begin
+    X11CloseFd(GSharedDRMFd);
+    GSharedDRMFd := -1;
+  end;
+end;
+
+function AcquireDRI3GBMDisplay(AConn: TX11Connection): Boolean;
+const
+  GBM_LIBS: array[0..1] of string = ('libgbm.so.1', 'libgbm.so');
+var
+  i: Int32;
+  eglEng: TEGLEngine;
+  drmFd: cint;
+  major, minor, numConfigs: EGLint;
+  extP: PChar;
+  extStr: string;
+  cfgAttribs: array[0..10] of EGLint;
+  ctxAttribs: array[0..2] of EGLint;
+begin
+  Result := False;
+  if (AConn = nil) or (not AConn.Connected) then Exit;
+  if (GetEnvironmentVariable('FT_EGL_FORCE_X11') = '1') or
+     (GetEnvironmentVariable('FT_EGL_DRI3') = '0') then
+    Exit;
+
+  if GSharedGBMProbeDone then
+  begin
+    if GSharedGBMAvailable and (GSharedDRI3Conn = AConn) and
+       (GSharedGBMEGLDisplay <> EGL_NO_DISPLAY) and (GSharedGBMEGLContext <> EGL_NO_CONTEXT) then
+      Exit(True);
+    if not GSharedGBMAvailable then
+      Exit(False);
+    // Re-probe only if the X connection object changed
+    CleanupSharedGBMState();
+  end;
+
+  GSharedGBMProbeDone := True;
+  GSharedGBMAvailable := False;
+  GSharedDRI3Conn := AConn;
+
+  if not FloriaEGLIsAvailable() then Exit;
+  eglEng := FloriaEGL();
+  if (not Assigned(eglEng.eglGetPlatformDisplay)) or
+     (not Assigned(eglEng.eglCreateImage)) or
+     (not Assigned(eglEng.eglDestroyImage)) then
+    Exit;
+
+  GeglExportDMABUFImageQueryMESA := TeglExportDMABUFImageQueryMESA(
+    eglEng.GetProc('eglExportDMABUFImageQueryMESA'));
+  GeglExportDMABUFImageMESA := TeglExportDMABUFImageMESA(
+    eglEng.GetProc('eglExportDMABUFImageMESA'));
+  if (not Assigned(GeglExportDMABUFImageQueryMESA)) or
+     (not Assigned(GeglExportDMABUFImageMESA)) then
+    Exit;
+
+  if GGBMLibHandle = nil then
+  begin
+    for i := Low(GBM_LIBS) to High(GBM_LIBS) do
+    begin
+      GGBMLibHandle := SafeLoadLibrary(GBM_LIBS[i]);
+      if GGBMLibHandle <> nil then Break;
+    end;
+    if GGBMLibHandle <> nil then
+    begin
+      GgbmCreateDevice  := TgbmCreateDevice(GetProcAddress(GGBMLibHandle, 'gbm_create_device'));
+      GgbmDeviceDestroy := TgbmDeviceDestroy(GetProcAddress(GGBMLibHandle, 'gbm_device_destroy'));
+    end;
+  end;
+  if (not Assigned(GgbmCreateDevice)) or (not Assigned(GgbmDeviceDestroy)) then Exit;
+
+  GSharedDRI3Info := X11QueryDRI3Extension(AConn, 1, 2);
+  GSharedPresentInfo := X11QueryPresentExtension(AConn, 1, 2);
+  if (not GSharedDRI3Info.Available) or (not GSharedPresentInfo.Available) then Exit;
+
+  drmFd := -1;
+  if (not X11DRI3OpenSync(AConn, GSharedDRI3Info, AConn.RootWindow, drmFd, 0)) or (drmFd < 0) then
+    Exit;
+
+  GSharedDRMFd := drmFd;
+  GSharedGBMDevice := GgbmCreateDevice(drmFd);
+  if GSharedGBMDevice = nil then
+  begin
+    CleanupSharedGBMState();
+    Exit;
+  end;
+
+  GSharedGBMEGLDisplay := eglEng.eglGetPlatformDisplay(EGL_PLATFORM_GBM_KHR, GSharedGBMDevice, nil);
+  if GSharedGBMEGLDisplay = EGL_NO_DISPLAY then
+  begin
+    CleanupSharedGBMState();
+    Exit;
+  end;
+
+  major := 0;
+  minor := 0;
+  if eglInitialize(GSharedGBMEGLDisplay, @major, @minor) = EGL_FALSE then
+  begin
+    GSharedGBMEGLDisplay := EGL_NO_DISPLAY;
+    CleanupSharedGBMState();
+    Exit;
+  end;
+
+  extP := eglQueryString(GSharedGBMEGLDisplay, EGL_EXTENSIONS);
+  extStr := '';
+  if extP <> nil then
+    extStr := string(extP);
+  if (Pos('EGL_KHR_surfaceless_context', extStr) = 0) or
+     (Pos('EGL_MESA_image_dma_buf_export', extStr) = 0) then
+  begin
+    CleanupSharedGBMState();
+    Exit;
+  end;
+
+  cfgAttribs[0] := EGL_RENDERABLE_TYPE;
+  cfgAttribs[1] := EGL_OPENGL_ES2_BIT;
+  cfgAttribs[2] := EGL_RED_SIZE;
+  cfgAttribs[3] := 8;
+  cfgAttribs[4] := EGL_GREEN_SIZE;
+  cfgAttribs[5] := 8;
+  cfgAttribs[6] := EGL_BLUE_SIZE;
+  cfgAttribs[7] := 8;
+  cfgAttribs[8] := EGL_ALPHA_SIZE;
+  cfgAttribs[9] := 8;
+  cfgAttribs[10] := EGL_NONE;
+
+  numConfigs := 0;
+  GSharedGBMConfig := nil;
+  if (eglChooseConfig(GSharedGBMEGLDisplay, @cfgAttribs[0], @GSharedGBMConfig, 1, @numConfigs) <> EGL_TRUE) or
+     (numConfigs = 0) or (GSharedGBMConfig = nil) then
+  begin
+    CleanupSharedGBMState();
+    Exit;
+  end;
+
+  eglBindAPI(EGL_OPENGL_ES_API);
+  ctxAttribs[0] := EGL_CONTEXT_CLIENT_VERSION;
+  ctxAttribs[1] := 2;
+  ctxAttribs[2] := EGL_NONE;
+  GSharedGBMEGLContext := eglCreateContext(GSharedGBMEGLDisplay, GSharedGBMConfig, EGL_NO_CONTEXT, @ctxAttribs[0]);
+  if GSharedGBMEGLContext = EGL_NO_CONTEXT then
+  begin
+    CleanupSharedGBMState();
+    Exit;
+  end;
+
+  // Smoke-test surfaceless context capability
+  if eglMakeCurrent(GSharedGBMEGLDisplay, EGL_NO_SURFACE, EGL_NO_SURFACE, GSharedGBMEGLContext) <> EGL_TRUE then
+  begin
+    CleanupSharedGBMState();
+    Exit;
+  end;
+  eglMakeCurrent(GSharedGBMEGLDisplay, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
+
+  GSharedGBMAvailable := True;
+  Result := True;
 end;
 
 function LoadGLSymbols(): Boolean;
@@ -302,6 +543,8 @@ begin
   glDeleteShader          := TglDeleteShader(Resolve('glDeleteShader'));
   glPixelStorei           := TglPixelStorei(Resolve('glPixelStorei'));
   glGetError              := TglGetError(Resolve('glGetError'));
+  glFinish                := TglFinish(Resolve('glFinish'));
+  glFlush                 := TglFlush(Resolve('glFlush'));
 
   GGLInitialized := Assigned(glViewport) and
                     Assigned(glGenTextures) and
@@ -328,27 +571,11 @@ end;
 // question, asked before the cost is paid.
 //
 // A false negative here costs only the CPU path, which is the safe direction.
-// XCB allocates reply buffers with malloc, so FreeMem would corrupt the heap.
-procedure XcbFree(p: Pointer); cdecl; external 'c' name 'free';
-
 function FtEGLHasHardwareDevice(): Boolean;
-var
-  cookie: xcb_query_extension_cookie_t;
-  reply: Pxcb_query_extension_reply_t;
-  extName: PChar;
 begin
   Result := False;
   if (GConnection = nil) or not FtEGLIsAvailable() then Exit;
-
-  extName := PChar('DRI3');
-  cookie := xcb_query_extension(GConnection, 4, extName);
-  reply := xcb_query_extension_reply(GConnection, cookie, nil);
-  if reply = nil then Exit;
-  try
-    Result := reply^.present <> 0;
-  finally
-    XcbFree(reply);
-  end;
+  Result := GConnection.QueryExtensionSync('DRI3').Present;
 end;
 
 function FtEGLIsAvailable(): Boolean;
@@ -390,6 +617,11 @@ begin
   Result := GEGLEnabled;
 end;
 
+function FtEGLHasX11DisplayOpened(): Boolean;
+begin
+  Result := (GSharedXDisplay <> nil) or (GX11LibHandle <> nil);
+end;
+
 // ============================================================================
 // TFtEGLWindow Implementation
 // ============================================================================
@@ -407,6 +639,8 @@ begin
 end;
 
 procedure TFtEGLWindow.InitEGLState();
+var
+  k: Int32;
 begin
   FXDisplay            := nil;
   FEGLDisplay          := EGL_NO_DISPLAY;
@@ -428,6 +662,25 @@ begin
   FGPURendererMode     := False;
   FCanvasGL            := nil;
   FOnGLDraw            := nil;
+
+  FDRI3Active          := False;
+  FUseGBMContext       := False;
+  FPresentEventId      := 0;
+  FPresentSerial       := 0;
+  FDRI3NextSlot        := 0;
+  FRenderFBO           := 0;
+  FRenderTex           := 0;
+  FRenderW             := 0;
+  FRenderH             := 0;
+  for k := 0 to DRI3_SLOT_COUNT - 1 do
+  begin
+    FDRI3Slots[k].TexId := 0;
+    FDRI3Slots[k].FboId := 0;
+    FDRI3Slots[k].PixmapId := 0;
+    FDRI3Slots[k].Width := 0;
+    FDRI3Slots[k].Height := 0;
+    FDRI3Slots[k].Busy := False;
+  end;
 
   if FloriaEGLIsAvailable() and LoadGLSymbols() then
   begin
@@ -457,7 +710,85 @@ begin
   inherited Destroy();
 end;
 
+function TFtEGLWindow.TryInitEGL_DRI3(): Boolean;
+var
+  Conn: TX11Connection;
+  gl: TGLEngine;
+  ctxAttribs: array[0..2] of EGLint;
+begin
+  Result := False;
+  Conn := FConnection;
+  if (Conn = nil) or (not Conn.Connected) or (FWindow = 0) then Exit;
+  if not AcquireDRI3GBMDisplay(Conn) then Exit;
+
+  gl := FloriaGL();
+  if (not gl.Available) or
+     (not Assigned(gl.GenFramebuffers)) or
+     (not Assigned(gl.BindFramebuffer)) or
+     (not Assigned(gl.FramebufferTexture2D)) or
+     (not Assigned(gl.CheckFramebufferStatus)) or
+     (not Assigned(gl.DeleteFramebuffers)) then
+    Exit;
+
+  FEGLDisplay := GSharedGBMEGLDisplay;
+  FEGLConfig  := GSharedGBMConfig;
+  FEGLSurface := EGL_NO_SURFACE;
+
+  eglBindAPI(EGL_OPENGL_ES_API);
+  ctxAttribs[0] := EGL_CONTEXT_CLIENT_VERSION;
+  ctxAttribs[1] := 2;
+  ctxAttribs[2] := EGL_NONE;
+  FEGLContext := eglCreateContext(FEGLDisplay, FEGLConfig, GSharedGBMEGLContext, @ctxAttribs[0]);
+  if FEGLContext = EGL_NO_CONTEXT then
+    FEGLContext := eglCreateContext(FEGLDisplay, FEGLConfig, EGL_NO_CONTEXT, @ctxAttribs[0]);
+  if FEGLContext = EGL_NO_CONTEXT then
+  begin
+    FEGLDisplay := EGL_NO_DISPLAY;
+    FEGLConfig := nil;
+    Exit(False);
+  end;
+
+  FUseGBMContext := True;
+  if not MakeCurrent() then
+  begin
+    FUseGBMContext := False;
+    if FEGLContext <> GSharedGBMEGLContext then
+      eglDestroyContext(FEGLDisplay, FEGLContext);
+    FEGLContext := EGL_NO_CONTEXT;
+    FEGLDisplay := EGL_NO_DISPLAY;
+    FEGLConfig := nil;
+    Exit(False);
+  end;
+
+  if not InitGLPipeline() then
+  begin
+    CleanupGLPipeline();
+    ReleaseCurrent();
+    FUseGBMContext := False;
+    if FEGLContext <> GSharedGBMEGLContext then
+      eglDestroyContext(FEGLDisplay, FEGLContext);
+    FEGLContext := EGL_NO_CONTEXT;
+    FEGLDisplay := EGL_NO_DISPLAY;
+    FEGLConfig := nil;
+    Exit(False);
+  end;
+
+  ReleaseCurrent();
+  FPresentEventId := X11PresentSelectInput(Conn, GSharedPresentInfo, FWindow,
+    X11_PRESENT_MASK_IDLE_NOTIFY or X11_PRESENT_MASK_COMPLETE_NOTIFY);
+  Conn.Flush();
+  FDRI3Active := True;
+  Result := True;
+end;
+
 function TFtEGLWindow.InitEGL(): Boolean;
+begin
+  if TryInitEGL_DRI3() then
+    Exit(True);
+  Result := InitEGL_X11();
+end;
+
+function TFtEGLWindow.InitEGL_X11(): Boolean;
 var
   attribs: array[0..12] of EGLint;
   ctxAttribs: array[0..2] of EGLint;
@@ -466,7 +797,7 @@ var
   configs: array of EGLConfig;
   i: Int32;
   visId: EGLint;
-  targetVis: xcb_visualid_t;
+  targetVis: UInt32;
   chosenConfig: EGLConfig;
   surfType: EGLint;
 begin
@@ -592,11 +923,62 @@ begin
   Result := True;
 end;
 
+procedure TFtEGLWindow.CleanupDRI3Resources();
+var
+  k: Int32;
+  Conn: TX11Connection;
+  gl: TGLEngine;
+begin
+  Conn := FConnection;
+  gl := FloriaGL();
+
+  for k := 0 to DRI3_SLOT_COUNT - 1 do
+  begin
+    if (FDRI3Slots[k].PixmapId <> 0) and (Conn <> nil) and Conn.Connected then
+      X11FreePixmap(Conn, FDRI3Slots[k].PixmapId);
+    FDRI3Slots[k].PixmapId := 0;
+
+    if (FDRI3Slots[k].FboId <> 0) and Assigned(gl.DeleteFramebuffers) then
+      gl.DeleteFramebuffers(1, @FDRI3Slots[k].FboId);
+    FDRI3Slots[k].FboId := 0;
+
+    if (FDRI3Slots[k].TexId <> 0) and Assigned(glDeleteTextures) then
+      glDeleteTextures(1, @FDRI3Slots[k].TexId);
+    FDRI3Slots[k].TexId := 0;
+
+    FDRI3Slots[k].Width := 0;
+    FDRI3Slots[k].Height := 0;
+    FDRI3Slots[k].Busy := False;
+  end;
+
+  if (FRenderFBO <> 0) and Assigned(gl.DeleteFramebuffers) then
+  begin
+    gl.DeleteFramebuffers(1, @FRenderFBO);
+    FRenderFBO := 0;
+  end;
+  if (FRenderTex <> 0) and Assigned(glDeleteTextures) then
+  begin
+    glDeleteTextures(1, @FRenderTex);
+    FRenderTex := 0;
+  end;
+  FRenderW := 0;
+  FRenderH := 0;
+
+  if (FPresentEventId <> 0) and (Conn <> nil) and Conn.Connected then
+  begin
+    // Deselect Present events on window before destruction
+    X11PresentSelectInput(Conn, GSharedPresentInfo, FWindow, 0);
+    FPresentEventId := 0;
+  end;
+  FDRI3Active := False;
+end;
+
 procedure TFtEGLWindow.CleanupEGL();
 begin
   if FHardwareAccelerated then
   begin
     MakeCurrent();
+    CleanupDRI3Resources();
     if Assigned(FCanvasGL) then
     begin
       if FCanvas = FCanvasGL then
@@ -607,12 +989,16 @@ begin
     CleanupGLPipeline();
     ReleaseCurrent();
   end
-  else if Assigned(FCanvasGL) then
+  else
   begin
-    if FCanvas = FCanvasGL then
-      FCanvas := nil;
-    FCanvasGL := nil;
-    FGPURendererMode := False;
+    CleanupDRI3Resources();
+    if Assigned(FCanvasGL) then
+    begin
+      if FCanvas = FCanvasGL then
+        FCanvas := nil;
+      FCanvasGL := nil;
+      FGPURendererMode := False;
+    end;
   end;
 
   if (FEGLDisplay <> EGL_NO_DISPLAY) then
@@ -622,13 +1008,16 @@ begin
       eglDestroySurface(FEGLDisplay, FEGLSurface);
       FEGLSurface := EGL_NO_SURFACE;
     end;
-    if (FEGLContext <> EGL_NO_CONTEXT) and (FEGLContext <> GSharedEGLContext) then
+    if (FEGLContext <> EGL_NO_CONTEXT) and
+       (FEGLContext <> GSharedEGLContext) and
+       (FEGLContext <> GSharedGBMEGLContext) then
     begin
       eglDestroyContext(FEGLDisplay, FEGLContext);
       FEGLContext := EGL_NO_CONTEXT;
     end;
     FEGLDisplay := EGL_NO_DISPLAY;
   end;
+  FUseGBMContext := False;
 
   if Assigned(FXDisplay) then
   begin
@@ -736,7 +1125,17 @@ end;
 
 function TFtEGLWindow.MakeCurrent(): Boolean;
 begin
-  if (FEGLDisplay <> EGL_NO_DISPLAY) and (FEGLSurface <> EGL_NO_SURFACE) and (FEGLContext <> EGL_NO_CONTEXT) then
+  if (FEGLDisplay = EGL_NO_DISPLAY) or (FEGLContext = EGL_NO_CONTEXT) then
+    Exit(False);
+
+  if FUseGBMContext then
+  begin
+    if eglGetCurrentContext() = FEGLContext then
+      Result := True
+    else
+      Result := (eglMakeCurrent(FEGLDisplay, EGL_NO_SURFACE, EGL_NO_SURFACE, FEGLContext) = EGL_TRUE);
+  end
+  else if FEGLSurface <> EGL_NO_SURFACE then
   begin
     if eglGetCurrentContext() = FEGLContext then
       Result := True
@@ -756,6 +1155,7 @@ end;
 procedure TFtEGLWindow.SetSwapInterval(AInterval: Int32);
 begin
   FSwapInterval := AInterval;
+  if FUseGBMContext then Exit;
   if FHardwareAccelerated and MakeCurrent() then
   begin
     eglSwapInterval(FEGLDisplay, FSwapInterval);
@@ -827,6 +1227,7 @@ var
   bgRadius: Float64;
   curTheme: TFtTheme;
   themeBg: TFtRgbColor;
+  slotIdx: Int32;
 begin
   // This class overrides Repaint, so the base class's hook never runs here. Without
   // this the input shape is applied once at creation and then stays at the original
@@ -849,6 +1250,24 @@ begin
     if MakeCurrent() then
     begin
       try
+        if FDRI3Active then
+        begin
+          if (Width <= 0) or (Height <= 0) or (not EnsureRenderTarget(Width, Height)) then
+          begin
+            ReleaseCurrent();
+            Exit;
+          end;
+          slotIdx := AcquireDRI3Slot(Width, Height);
+          if slotIdx < 0 then
+          begin
+            ReleaseCurrent();
+            Exit;
+          end;
+          FloriaGL().BindFramebuffer(GL_FRAMEBUFFER, FRenderFBO);
+        end
+        else
+          slotIdx := -1;
+
         st := GetResolvedStyle();
         bgRadius := 0.0;
         if st.HasBorderRadius and (st.BorderRadius > 0.0) then
@@ -910,8 +1329,18 @@ begin
         if Assigned(FOnGLDraw) then
           FOnGLDraw(Self, Width, Height);
 
-        eglSwapBuffers(FEGLDisplay, FEGLSurface);
+        if FDRI3Active then
+        begin
+          FloriaGL().BindFramebuffer(GL_FRAMEBUFFER, FDRI3Slots[slotIdx].FboId);
+          DrawTexturedQuad(FRenderTex, False, Width, Height, Width, Height);
+          PresentDRI3Slot(slotIdx);
+          ReleaseCurrent();
+        end
+        else
+          eglSwapBuffers(FEGLDisplay, FEGLSurface);
       except
+        if FDRI3Active then
+          FloriaGL().BindFramebuffer(GL_FRAMEBUFFER, 0);
         ReleaseCurrent();
         raise;
       end;
@@ -980,9 +1409,266 @@ begin
   end;
 end;
 
-procedure TFtEGLWindow.RenderQuad();
+procedure TFtEGLWindow.HandleRawEvent(const ARaw: TX11Bytes);
+var
+  pev: TX11PresentEvent;
+  k: Int32;
+begin
+  inherited HandleRawEvent(ARaw);
+  if FDRI3Active and X11DecodePresentEvent(GSharedPresentInfo, ARaw, pev) then
+  begin
+    if pev.Kind = pekIdleNotify then
+    begin
+      for k := 0 to DRI3_SLOT_COUNT - 1 do
+      begin
+        if FDRI3Slots[k].PixmapId = pev.Pixmap then
+        begin
+          FDRI3Slots[k].Busy := False;
+          Break;
+        end;
+      end;
+    end;
+  end;
+end;
+
+function TFtEGLWindow.EnsureRenderTarget(AW, AH: Int32): Boolean;
+var
+  gl: TGLEngine;
+begin
+  Result := False;
+  if (AW <= 0) or (AH <= 0) then Exit;
+  if (FRenderFBO <> 0) and (FRenderTex <> 0) and (FRenderW = AW) and (FRenderH = AH) then
+    Exit(True);
+
+  gl := FloriaGL();
+  if not gl.Available then Exit;
+
+  if FRenderFBO <> 0 then
+  begin
+    gl.DeleteFramebuffers(1, @FRenderFBO);
+    FRenderFBO := 0;
+  end;
+  if FRenderTex <> 0 then
+  begin
+    glDeleteTextures(1, @FRenderTex);
+    FRenderTex := 0;
+  end;
+
+  glGenTextures(1, @FRenderTex);
+  glBindTexture(GL_TEXTURE_2D, FRenderTex);
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+  glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, AW, AH, 0, GL_BGRA_EXT, GL_UNSIGNED_BYTE, nil);
+
+  gl.GenFramebuffers(1, @FRenderFBO);
+  gl.BindFramebuffer(GL_FRAMEBUFFER, FRenderFBO);
+  gl.FramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, FRenderTex, 0);
+  Result := (gl.CheckFramebufferStatus(GL_FRAMEBUFFER) = GL_FRAMEBUFFER_COMPLETE);
+  gl.BindFramebuffer(GL_FRAMEBUFFER, 0);
+
+  if Result then
+  begin
+    FRenderW := AW;
+    FRenderH := AH;
+  end
+  else
+  begin
+    gl.DeleteFramebuffers(1, @FRenderFBO);
+    FRenderFBO := 0;
+    glDeleteTextures(1, @FRenderTex);
+    FRenderTex := 0;
+    FRenderW := 0;
+    FRenderH := 0;
+  end;
+end;
+
+function TFtEGLWindow.AcquireDRI3Slot(AW, AH: Int32): Int32;
+var
+  k, chosen: Int32;
+  Conn: TX11Connection;
+  gl: TGLEngine;
+  eglEng: TEGLEngine;
+  texId, fboId, pixId: UInt32;
+  img: EGLImage;
+  fourcc, numPlanes: cint;
+  mods: array[0..3] of UInt64;
+  fds, strides, offsets: array[0..3] of cint;
+  stridesU, offsetsU: array of UInt32;
+  fdsArr: array of cint;
+  depth, bpp: Byte;
+  ok: Boolean;
+begin
+  Result := -1;
+  Conn := FConnection;
+  if (AW <= 0) or (AH <= 0) or (Conn = nil) or (not Conn.Connected) then Exit;
+
+  chosen := -1;
+  for k := 0 to DRI3_SLOT_COUNT - 1 do
+  begin
+    if not FDRI3Slots[(FDRI3NextSlot + k) mod DRI3_SLOT_COUNT].Busy then
+    begin
+      chosen := (FDRI3NextSlot + k) mod DRI3_SLOT_COUNT;
+      Break;
+    end;
+  end;
+  if chosen < 0 then
+    chosen := FDRI3NextSlot;
+  FDRI3NextSlot := (chosen + 1) mod DRI3_SLOT_COUNT;
+
+  if (FDRI3Slots[chosen].PixmapId <> 0) and
+     (FDRI3Slots[chosen].Width = AW) and
+     (FDRI3Slots[chosen].Height = AH) then
+    Exit(chosen);
+
+  gl := FloriaGL();
+  eglEng := FloriaEGL();
+
+  if FDRI3Slots[chosen].PixmapId <> 0 then
+  begin
+    X11FreePixmap(Conn, FDRI3Slots[chosen].PixmapId);
+    FDRI3Slots[chosen].PixmapId := 0;
+  end;
+  if FDRI3Slots[chosen].FboId <> 0 then
+  begin
+    gl.DeleteFramebuffers(1, @FDRI3Slots[chosen].FboId);
+    FDRI3Slots[chosen].FboId := 0;
+  end;
+  if FDRI3Slots[chosen].TexId <> 0 then
+  begin
+    glDeleteTextures(1, @FDRI3Slots[chosen].TexId);
+    FDRI3Slots[chosen].TexId := 0;
+  end;
+
+  texId := 0;
+  fboId := 0;
+  glGenTextures(1, @texId);
+  glBindTexture(GL_TEXTURE_2D, texId);
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+  glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, AW, AH, 0, GL_BGRA_EXT, GL_UNSIGNED_BYTE, nil);
+
+  gl.GenFramebuffers(1, @fboId);
+  gl.BindFramebuffer(GL_FRAMEBUFFER, fboId);
+  gl.FramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, texId, 0);
+  ok := (gl.CheckFramebufferStatus(GL_FRAMEBUFFER) = GL_FRAMEBUFFER_COMPLETE);
+  gl.BindFramebuffer(GL_FRAMEBUFFER, 0);
+  if not ok then
+  begin
+    gl.DeleteFramebuffers(1, @fboId);
+    glDeleteTextures(1, @texId);
+    Exit(-1);
+  end;
+
+  img := eglEng.eglCreateImage(FEGLDisplay, FEGLContext, EGL_GL_TEXTURE_2D_KHR,
+    EGLClientBuffer(Pointer(UInt64(texId))), nil);
+  if img = EGL_NO_IMAGE then
+  begin
+    gl.DeleteFramebuffers(1, @fboId);
+    glDeleteTextures(1, @texId);
+    Exit(-1);
+  end;
+
+  fourcc := 0;
+  numPlanes := 0;
+  for k := 0 to 3 do
+  begin
+    mods[k] := 0;
+    fds[k] := -1;
+    strides[k] := 0;
+    offsets[k] := 0;
+  end;
+
+  ok := (GeglExportDMABUFImageQueryMESA(FEGLDisplay, img, @fourcc, @numPlanes, @mods[0]) = EGL_TRUE) and
+        (numPlanes >= 1) and (numPlanes <= 4) and
+        (GeglExportDMABUFImageMESA(FEGLDisplay, img, @fds[0], @strides[0], @offsets[0]) = EGL_TRUE);
+  eglEng.eglDestroyImage(FEGLDisplay, img);
+
+  if not ok then
+  begin
+    for k := 0 to 3 do
+      if fds[k] >= 0 then X11CloseFd(fds[k]);
+    gl.DeleteFramebuffers(1, @fboId);
+    glDeleteTextures(1, @texId);
+    Exit(-1);
+  end;
+
+  SetLength(stridesU, numPlanes);
+  SetLength(offsetsU, numPlanes);
+  SetLength(fdsArr, numPlanes);
+  for k := 0 to numPlanes - 1 do
+  begin
+    stridesU[k] := UInt32(strides[k]);
+    offsetsU[k] := UInt32(offsets[k]);
+    fdsArr[k] := fds[k];
+  end;
+
+  depth := FDepth;
+  if depth = 0 then depth := 24;
+  bpp := 32;
+  pixId := Conn.GenerateId();
+
+  if (GSharedDRI3Info.MajorVersion > 1) or (GSharedDRI3Info.MinorVersion >= 2) then
+    ok := X11DRI3PixmapFromBuffers(Conn, GSharedDRI3Info, pixId, FWindow,
+      UInt16(AW), UInt16(AH), stridesU, offsetsU, depth, bpp, mods[0], fdsArr)
+  else if numPlanes = 1 then
+    ok := X11DRI3PixmapFromBuffer(Conn, GSharedDRI3Info, pixId, FWindow,
+      stridesU[0] * UInt32(AH), UInt16(AW), UInt16(AH), UInt16(stridesU[0]),
+      depth, bpp, fdsArr[0])
+  else
+    ok := False;
+
+  for k := 0 to numPlanes - 1 do
+    if fdsArr[k] >= 0 then
+      X11CloseFd(fdsArr[k]);
+
+  if not ok then
+  begin
+    gl.DeleteFramebuffers(1, @fboId);
+    glDeleteTextures(1, @texId);
+    Exit(-1);
+  end;
+
+  FDRI3Slots[chosen].TexId := texId;
+  FDRI3Slots[chosen].FboId := fboId;
+  FDRI3Slots[chosen].PixmapId := pixId;
+  FDRI3Slots[chosen].Width := AW;
+  FDRI3Slots[chosen].Height := AH;
+  FDRI3Slots[chosen].Busy := False;
+  Result := chosen;
+end;
+
+procedure TFtEGLWindow.PresentDRI3Slot(ASlotIdx: Int32);
+var
+  Conn: TX11Connection;
+begin
+  Conn := FConnection;
+  if (ASlotIdx < 0) or (ASlotIdx >= DRI3_SLOT_COUNT) then Exit;
+  if (Conn = nil) or (not Conn.Connected) or (FWindow = 0) then Exit;
+
+  if Assigned(glFinish) then
+    glFinish()
+  else if Assigned(glFlush) then
+    glFlush();
+
+  FloriaGL().BindFramebuffer(GL_FRAMEBUFFER, 0);
+
+  Inc(FPresentSerial);
+  if FPresentSerial = 0 then FPresentSerial := 1;
+  FDRI3Slots[ASlotIdx].Busy := True;
+
+  X11PresentPixmap(Conn, GSharedPresentInfo, FWindow,
+    FDRI3Slots[ASlotIdx].PixmapId, FPresentSerial);
+  Conn.Flush();
+end;
+
+procedure TFtEGLWindow.DrawTexturedQuad(ATexId: UInt32; AFlipForTopOriginFBO: Boolean;
+  AW, AH, ASurfW, ASurfH: Int32);
 const
-  QUAD_DATA: array[0..23] of Float32 = (
+  QUAD_DATA_NORMAL: array[0..23] of Float32 = (
     // X,     Y,   U,   V
     -1.0,  1.0, 0.0, 0.0,
     -1.0, -1.0, 0.0, 1.0,
@@ -992,43 +1678,68 @@ const
      1.0, -1.0, 1.0, 1.0,
      1.0,  1.0, 1.0, 0.0
   );
+  QUAD_DATA_FBO_FLIP: array[0..23] of Float32 = (
+    // Y=-1 maps to DMA-BUF top row (V=0.0); Y=+1 maps to bottom row (V=1.0)
+    -1.0, -1.0, 0.0, 0.0,
+    -1.0,  1.0, 0.0, 1.0,
+     1.0,  1.0, 1.0, 1.0,
+
+    -1.0, -1.0, 0.0, 0.0,
+     1.0,  1.0, 1.0, 1.0,
+     1.0, -1.0, 1.0, 0.0
+  );
 var
-  surfW, surfH: EGLint;
+  gl: TGLEngine;
   vpY: Int32;
+  posPtr, texPtr: Pointer;
 begin
-  surfW := Width;
-  surfH := Height;
-  if (FEGLDisplay <> EGL_NO_DISPLAY) and (FEGLSurface <> EGL_NO_SURFACE) then
+  gl := FloriaGL();
+  if gl.Available then
   begin
-    eglQuerySurface(FEGLDisplay, FEGLSurface, EGL_WIDTH, @surfW);
-    eglQuerySurface(FEGLDisplay, FEGLSurface, EGL_HEIGHT, @surfH);
+    if Assigned(gl.Disable) then
+    begin
+      gl.Disable(GL_BLEND);
+      gl.Disable(GL_SCISSOR_TEST);
+    end;
+    if Assigned(gl.BindBuffer) then
+      gl.BindBuffer(GL_ARRAY_BUFFER, 0);
+    if Assigned(gl.ActiveTexture) then
+      gl.ActiveTexture(GL_TEXTURE0);
   end;
 
-  // In OpenGL, origin (0, 0) is bottom-left, whereas X11 is top-left.
-  // When the window is resized vertically, anchor the viewport to the top of the EGL surface:
-  // Top of surface is at Y = surfH. Viewport of height Height anchored to top starts at Y = surfH - Height.
-  vpY := surfH - Height;
-
-  if (surfW <> Width) or (surfH <> Height) then
+  vpY := ASurfH - AH;
+  if (ASurfW <> AW) or (ASurfH <> AH) then
   begin
-    glViewport(0, 0, surfW, surfH);
+    glViewport(0, 0, ASurfW, ASurfH);
     glClearColor(0.0, 0.0, 0.0, 1.0);
     glClear(GL_COLOR_BUFFER_BIT);
   end;
 
-  glViewport(0, vpY, Width, Height);
+  glViewport(0, vpY, AW, AH);
+  glBindTexture(GL_TEXTURE_2D, ATexId);
   glUseProgram(FProgramID);
+
+  if AFlipForTopOriginFBO then
+  begin
+    posPtr := @QUAD_DATA_FBO_FLIP[0];
+    texPtr := @QUAD_DATA_FBO_FLIP[2];
+  end
+  else
+  begin
+    posPtr := @QUAD_DATA_NORMAL[0];
+    texPtr := @QUAD_DATA_NORMAL[2];
+  end;
 
   if FPosLoc >= 0 then
   begin
     glEnableVertexAttribArray(FPosLoc);
-    glVertexAttribPointer(FPosLoc, 2, GL_FLOAT, False, 16, @QUAD_DATA[0]);
+    glVertexAttribPointer(FPosLoc, 2, GL_FLOAT, False, 16, posPtr);
   end;
 
   if FTexLoc >= 0 then
   begin
     glEnableVertexAttribArray(FTexLoc);
-    glVertexAttribPointer(FTexLoc, 2, GL_FLOAT, False, 16, @QUAD_DATA[2]);
+    glVertexAttribPointer(FTexLoc, 2, GL_FLOAT, False, 16, texPtr);
   end;
 
   if FTexUniformLoc >= 0 then
@@ -1042,9 +1753,24 @@ begin
     glDisableVertexAttribArray(FTexLoc);
 end;
 
+procedure TFtEGLWindow.RenderQuad();
+var
+  surfW, surfH: EGLint;
+begin
+  surfW := Width;
+  surfH := Height;
+  if (not FDRI3Active) and (FEGLDisplay <> EGL_NO_DISPLAY) and (FEGLSurface <> EGL_NO_SURFACE) then
+  begin
+    eglQuerySurface(FEGLDisplay, FEGLSurface, EGL_WIDTH, @surfW);
+    eglQuerySurface(FEGLDisplay, FEGLSurface, EGL_HEIGHT, @surfH);
+  end;
+  DrawTexturedQuad(FTextureID, FDRI3Active, Width, Height, surfW, surfH);
+end;
+
 procedure TFtEGLWindow.PresentPixels(dirtyX, dirtyY, dirtyW, dirtyH: Int32; isPartial: Boolean);
 var
   surfW, surfH: EGLint;
+  slotIdx: Int32;
 begin
   if not FHardwareAccelerated then
   begin
@@ -1054,6 +1780,47 @@ begin
 
   if MakeCurrent() then
   begin
+    if FDRI3Active then
+    begin
+      if (Width <= 0) or (Height <= 0) then
+      begin
+        ReleaseCurrent();
+        Exit;
+      end;
+      slotIdx := AcquireDRI3Slot(Width, Height);
+      if slotIdx < 0 then
+      begin
+        ReleaseCurrent();
+        inherited PresentPixels(dirtyX, dirtyY, dirtyW, dirtyH, isPartial);
+        Exit;
+      end;
+
+      if FDirectGPUMode then
+      begin
+        if not EnsureRenderTarget(Width, Height) then
+        begin
+          ReleaseCurrent();
+          Exit;
+        end;
+        FloriaGL().BindFramebuffer(GL_FRAMEBUFFER, FRenderFBO);
+        glViewport(0, 0, Width, Height);
+        if Assigned(FOnGLDraw) then
+          FOnGLDraw(Self, Width, Height);
+        FloriaGL().BindFramebuffer(GL_FRAMEBUFFER, FDRI3Slots[slotIdx].FboId);
+        DrawTexturedQuad(FRenderTex, False, Width, Height, Width, Height);
+      end
+      else
+      begin
+        UpdateTexture(dirtyX, dirtyY, dirtyW, dirtyH, isPartial);
+        FloriaGL().BindFramebuffer(GL_FRAMEBUFFER, FDRI3Slots[slotIdx].FboId);
+        DrawTexturedQuad(FTextureID, True, Width, Height, Width, Height);
+      end;
+
+      PresentDRI3Slot(slotIdx);
+      ReleaseCurrent();
+      Exit;
+    end;
+
     if FDirectGPUMode then
     begin
       surfW := Width;
@@ -1090,6 +1857,13 @@ end;
 initialization
 
 finalization
+  CleanupSharedGBMState();
+  if GGBMLibHandle <> nil then
+  begin
+    UnloadLibrary(GGBMLibHandle);
+    GGBMLibHandle := nil;
+  end;
+
   if (GSharedEGLDisplay <> EGL_NO_DISPLAY) and (GSharedEGLContext <> EGL_NO_CONTEXT) then
   begin
     eglDestroyContext(GSharedEGLDisplay, GSharedEGLContext);

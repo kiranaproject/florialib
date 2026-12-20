@@ -35,6 +35,7 @@ type
     constructor Create(AParent: TFtWidget);
     constructor CreateBoundsWithCaption(AParent: TFtWidget; AX, AY, AW, AH: Int32; const ACaption: string = '');
 
+    procedure SetEnabled(AValue: Boolean); override;
     procedure Draw(Canvas: TFtCanvas); override;
     procedure Click(); override;
     procedure MouseEnter(); override;
@@ -74,6 +75,7 @@ type
     constructor Create(AParent: TFtWidget);
     constructor CreateBoundsWithGroup(AParent: TFtWidget; AX, AY, AW, AH: Int32; const ACaption: string = ''; AGroupId: Int32 = 0);
 
+    procedure SetEnabled(AValue: Boolean); override;
     procedure Draw(Canvas: TFtCanvas); override;
     procedure Click(); override;
     procedure MouseEnter(); override;
@@ -289,8 +291,19 @@ begin
   Checked := not FChecked;
 end;
 
+procedure TFtCheckBox.SetEnabled(AValue: Boolean);
+begin
+  inherited SetEnabled(AValue);
+  if not FEnabled then
+  begin
+    FState := ftbsNormal;
+    FIsMouseDown := False;
+  end;
+end;
+
 procedure TFtCheckBox.Click();
 begin
+  if not FEnabled then Exit;
   inherited Click();
   Toggle();
 end;
@@ -302,18 +315,17 @@ end;
 
 function TFtCheckBox.GetStatePseudoClass(): string;
 begin
+  Result := '';
+  if FChecked then
+    Result := ':checked';
   if not FEnabled then
-    Result := ':disabled'
-  else if FChecked then
-    Result := ':checked'
+    Result := Result + ':disabled'
   else if FState = ftbsPressed then
-    Result := ':active'
+    Result := Result + ':active'
   else if FState = ftbsHovered then
-    Result := ':hover'
+    Result := Result + ':hover'
   else if FFocused then
-    Result := ':focus'
-  else
-    Result := '';
+    Result := Result + ':focus';
 end;
 
 function TFtCheckBox.GetEffectiveHint(): string;
@@ -355,6 +367,7 @@ end;
 procedure TFtCheckBox.MouseEnter();
 begin
   inherited MouseEnter();
+  if not FEnabled then Exit;
   if FState <> ftbsPressed then
   begin
     FState := ftbsHovered;
@@ -606,8 +619,19 @@ begin
   end;
 end;
 
+procedure TFtRadioButton.SetEnabled(AValue: Boolean);
+begin
+  inherited SetEnabled(AValue);
+  if not FEnabled then
+  begin
+    FState := ftbsNormal;
+    FIsMouseDown := False;
+  end;
+end;
+
 procedure TFtRadioButton.Click();
 begin
+  if not FEnabled then Exit;
   inherited Click();
   if not FChecked then
     Checked := True;
@@ -620,18 +644,17 @@ end;
 
 function TFtRadioButton.GetStatePseudoClass(): string;
 begin
+  Result := '';
+  if FChecked then
+    Result := ':checked';
   if not FEnabled then
-    Result := ':disabled'
-  else if FChecked then
-    Result := ':checked'
+    Result := Result + ':disabled'
   else if FState = ftbsPressed then
-    Result := ':active'
+    Result := Result + ':active'
   else if FState = ftbsHovered then
-    Result := ':hover'
+    Result := Result + ':hover'
   else if FFocused then
-    Result := ':focus'
-  else
-    Result := '';
+    Result := Result + ':focus';
 end;
 
 function TFtRadioButton.GetEffectiveHint(): string;
@@ -652,6 +675,7 @@ end;
 procedure TFtRadioButton.MouseEnter();
 begin
   inherited MouseEnter();
+  if not FEnabled then Exit;
   if FState <> ftbsPressed then
   begin
     FState := ftbsHovered;

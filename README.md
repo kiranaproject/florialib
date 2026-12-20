@@ -8,7 +8,7 @@ Developed by **Dio Affriza** &bull; Licensed under the **Mozilla Public License 
 [![License: MPL 2.0](https://img.shields.io/badge/License-MPL%202.0-brightgreen.svg)](https://opensource.org/licenses/MPL-2.0)
 [![Tests](https://img.shields.io/badge/Tests-full%20suite-success.svg)](docs/testing.md)
 
-`florialib` is organized as a 12-module PasBuild reactor (`florialib`) plus `tools/ftml-embed` and `tools/bench`. Following the consolidation of the former `ftpas` bindings and Object Pascal widget implementation, Pascal desktop applications link statically against `florialib`'s `floria-toolkit` and optional `floria-ftml` modules (`libft.so` in sibling repository `ft` / `floria-toolkit` serves only the C ABI). On Linux, windowing and GPU presentation target X11/XCB and EGL exclusively.
+`florialib` is organized as an 11-module PasBuild reactor (`florialib`) plus `tools/ftml-embed` and `tools/bench`. Following the consolidation of the former `ftpas` bindings and Object Pascal widget implementation, Pascal desktop applications link statically against `florialib`'s `floria-toolkit` and optional `floria-ftml` modules (`libft.so` in sibling repository `ft` / `floria-toolkit` serves only the C ABI). On Linux, windowing and GPU presentation use pure-Pascal X11 wire transport (`floria-x11`) and EGL (`DRI3` + `Present` + `GBM`).
 
 ---
 
@@ -20,12 +20,11 @@ Developed by **Dio Affriza** &bull; Licensed under the **Mozilla Public License 
 | `path/` | `floria-path` | First-party boolean path operations, path offsetting, simplification, and stroke/SVG adapters (`Floria.Path.*`). |
 | `image/` | `floria-image` | 32-bit BGRA raster buffers (`TFloriaImage`), pure Pascal PNG/BMP/JPEG/GIF/WebP codecs, and multi-pass blur (`Floria.Image.*`). |
 | `dom/` | `floria-dom` | W3C CSS Syntax L3 parser/cascade (`Floria.CSS.*`), XML (`Floria.XML.*`), and HTML (`Floria.HTML.*`) DOM engines. |
-| `text/` | `floria-text` | FreeType dynamic glyph loader (`Floria.Font.FreeType`), HarfBuzz shaping (`Floria.Text.HarfBuzz`), color emoji, and UAX #14 paragraph layout (`Floria.Text.Paragraph`). |
+| `text/` | `floria-text` | Pure Object Pascal TrueType/CFF font engine (`Floria.Font.Engine`, `.SFNT`, `.CFF`, `.Raster`), optional HarfBuzz shaping (`Floria.Text.HarfBuzz`), color emoji, and UAX #14 paragraph layout (`Floria.Text.Paragraph`). |
 | `canvas/` | `floria-canvas` | 2D CPU vector rasterizer (`Floria.Raster.*`, `Floria.Canvas.CPU`), filter graph (`Floria.Raster.Filter`), and retained display lists with R-Tree tile caching (`Floria.DisplayList.*`). |
 | `svg/` | `floria-svg` | SVG 1.1 DOM scene graph, transforms, gradients, and vector rasterization (`Floria.SVG.*`). |
 | `gpu/` | `floria-gpu` | Dynamic OpenGL/GLES2 loader (`Floria.GL`), X11 EGL contexts (`Floria.GPU.Context`), batched SDF shaders, GPU tessellator, and `Floria.Canvas.GL`. |
-| `bindings/` | `floria-bindings` | XCB and X11 C-header bindings (`xcb`, `xcb_icccm`, `xcb_ewmh`, `xcb_randr`, `xcb_render`, `xcb_shm`, `xcb_shape`, `xcb_xfixes`, `xcb_composite`, `xcb_damage`, `xcb_cursor`, `xcb_keysyms`, `x11_keysymdef`). |
-| `xcb/` | `floria-xcb` | First-party XCB helpers (`Floria.XCB.Render.Pictures`), reparenting WM (`Floria.XCB.WM`), and compositor (`Floria.XCB.WM.Compositor`). |
+| `x11/` | `floria-x11` | Pure-Pascal asynchronous X11 wire protocol, extensions (`ICCCM`, `EWMH`, `RandR`, `Render`, `MIT-SHM`, `Shape`, `XFixes`, `Composite`, `Damage`, `DRI3`, `Present`, `KeySyms`), WM (`Floria.X11.WM`), and compositor (`Floria.X11.WM.Compositor`). |
 | `toolkit/` | `floria-toolkit` | Native Object Pascal GUI toolkit (`Floria.Toolkit.*`): windows, widgets, CSS themes, SVG icons, animations, dialogs, XDND, and X11/EGL backends. |
 | `ftml/` | `floria-ftml` | Optional declarative FTML runtime (`Floria.Toolkit.FTML*`), signal bridging, reactive `floriajs` property sync, `TFtFTMLWindow`, and `TFtFTMLForm`. |
 
@@ -83,20 +82,16 @@ floria.css.cascade     (ICSSElement abstraction, right-to-left matching, cascade
 
 ---
 
-### 2. XCB Bindings (`bindings/`) & X11 Window Manager Suite (`Floria.XCB.*`)
+### 2. Pure-Pascal X11 Transport & Window Manager (`floria-x11`)
 
-A Pascal binding suite in `bindings/` (`xcb*`, `x11_keysymdef`) paired with first-party WM and compositing layers in `xcb/` (`floria-xcb`):
+An asynchronous pure-Pascal X11 protocol suite and window manager (`Floria.X11.*`) communicating directly over Unix/TCP sockets with zero `libxcb` or `libX11` dependencies:
 
-- **Core XCB (`bindings/src/main/pascal/xcb.pas`)**: Asynchronous connections, window creation, graphics contexts, events, atoms, and errors.
-- **ICCCM 2.0 Protocol (`bindings/src/main/pascal/xcb_icccm.pas`)**: Window manager protocols (`WM_PROTOCOLS`, `WM_DELETE_WINDOW`), window hints, and normal size hints.
-- **EWMH / NetWM (`bindings/src/main/pascal/xcb_ewmh.pas`)**: Desktop integration (`_NET_SUPPORTED`, `_NET_CLIENT_LIST`, `_NET_ACTIVE_WINDOW`, window types, window states, and struts).
-- **RandR Multi-Monitor (`bindings/src/main/pascal/xcb_randr.pas`)**: Dynamic screen resources, CRTCs, outputs, resolutions, and multi-display management.
-- **XRender 2D Compositing (`bindings/src/main/pascal/xcb_render.pas`, `floria.xcb.render.pictures.pas`)**: Alpha blending, picture formats, geometric primitives, glyph sets, and scaled server-side compositing.
-- **Shared Memory (`bindings/src/main/pascal/xcb_shm.pas`)**: Zero-copy XSHM framebuffers for blitting software-rendered pixel buffers directly to the X server.
-- **Non-Rectangular Windows (`bindings/src/main/pascal/xcb_shape.pas`)**: Window shaping masks for rounded corners, shaped titlebars, and custom window borders.
-- **XFixes (`bindings/src/main/pascal/xcb_xfixes.pas`)**: Cursor visibility, pointer tracking, and server-side damage/region handling.
-- **Cursor & Keysyms (`bindings/src/main/pascal/xcb_cursor.pas`, `xcb_keysyms.pas`, `x11_keysymdef.pas`)**: Themed cursor loading and hardware keycode-to-keysym translation.
-- **WM & Compositor (`floria.xcb.wm.pas`, `floria.xcb.wm.compositor.pas`)**: Reparenting frame geometry, virtual workspaces, titlebar drag interaction, damage tracking, and client window lifecycle.
+- **Wire & Auth (`Floria.X11.Auth`, `Floria.X11.Wire`)**: `$DISPLAY`/`$XAUTHORITY` authentication, non-blocking socket multiplexing, `BIG-REQUESTS`, `Sequence64` widening, async/await cookie queues, and `SCM_RIGHTS` FD passing.
+- **Core, ICCCM & EWMH (`Floria.X11.Core`, `Floria.X11.ICCCM`, `Floria.X11.EWMH`)**: Window/pixmap/GC management, ZPixmap `MIT-SHM` 1.2 pixel uploads, batched `_NET_*` atom interning, desktops, struts, and client messages.
+- **Input, Selections & Cursor (`Floria.X11.KeySyms`, `Floria.X11.Keyboard`, `Floria.X11.Selection`, `Floria.X11.Cursor`)**: Keyboard/modifier table resolution, `UTF8_STRING`/`XDND` transfers, and on-disk XCursor theme uploads.
+- **Display & Compositing (`Floria.X11.RandR`, `Floria.X11.Render`, `Floria.X11.Shape`, `Floria.X11.XFixes`, `Floria.X11.Composite`, `Floria.X11.Damage`)**: Multi-monitor queries (plus Xinerama fallback), `RENDER` picture compositing, non-rectangular window masks, and damage-tracked redirection.
+- **GPU Presentation (`Floria.X11.DRI3`, `Floria.X11.Present`)**: Zero-`libX11` DMA-BUF swapchain attachment (`DRI3`) and vblank-synchronized `Present` scheduling.
+- **WM & Compositor (`Floria.X11.WM`, `Floria.X11.WM.Compositor`)**: Reparenting frame geometry, virtual workspaces, titlebar drag interaction, damage tracking, and client window lifecycle.
 
 ---
 
@@ -113,7 +108,7 @@ A Pascal binding suite in `bindings/` (`xcb*`, `x11_keysymdef`) paired with firs
 
 - **Zero External C Image Libraries**: Built-in pure Pascal readers and writers (with dynamic `libwebp` binding option where applicable).
 - **Supported Formats**:
-  - **PNG** (`floria.image.png.pas`): 8-bit truecolor RGBA with deflate/zlib decompression and filter un-filtering.
+  - **PNG** (`floria.image.png.pas`): 8/16-bit truecolor plus indexed and grayscale PNG (including sub-byte palette depths used by color emoji fonts) with deflate/zlib decompression and filter un-filtering.
   - **BMP** (`floria.image.bmp.pas`): 24-bit and 32-bit BMP round-trip decoding and encoding.
   - **JPEG** (`floria.image.jpeg.pas`): Baseline JPEG parsing and marker extraction.
   - **GIF / WebP** (`floria.image.gif.pas`, `floria.image.webp*.pas`): Animated/indexed GIF and WebP decoding/encoding.
@@ -125,7 +120,7 @@ A Pascal binding suite in `bindings/` (`xcb*`, `x11_keysymdef`) paired with firs
 
 - **Analytic Scanline Vector Rasterizer (`Floria.Raster.*`)**: Pure Object Pascal 24.8 fixed-point scanline cell rasterizer, Bezier flattening, stroke expansion, linear/radial gradient LUT spans, and clipped/bilinear image blitting (`TFloriaCanvasCPU`).
 - **Multi-Pass Blur (`floria.image.blur.pas`)**: Box/Gaussian approximations with downsampling, bilinear upsampling, and rounded-corner boundary clipping.
-- **Dynamic FreeType Font Engine (`floria.font.pas`, `floria.font.freetype.pas`)**: Runtime loading of `libfreetype.so.6`, persistent glyph cache, gamma correction, and fontconfig fallback chaining.
+- **First-Party Font Engine (`floria.font.pas`, `floria.font.sfnt.pas`, `floria.font.cff.pas`, `floria.font.raster.pas`, `floria.font.engine.pas`)**: Pure Object Pascal TTF/OTF/TTC parser with cmap formats 0/4/6/12, TrueType `glyf`/`loca` outlines (simple and composite), CFF/Type 2 charstrings for CID-keyed OpenType fonts, `hmtx`/`kern` metrics, 24.8 fixed-point analytic glyph rasterization, gamma correction, glyph caching, and fontconfig fallback chaining. `Floria.Font.FreeType` remains as a source-compatibility facade with no C library dependency.
 
 ---
 
@@ -233,8 +228,7 @@ A Pascal binding suite in `bindings/` (`xcb*`, `x11_keysymdef`) paired with firs
 
 - **Blaise Compiler**: Blaise `0.16.0+` (e.g., `~/.local/bin/blaise`).
 - **Pasbuild**: Pascal build tool (`floria-ftml` requires `floriajs` installed in `~/.pasbuild/repository/`).
-- **XCB Development Symlinks**: Unversioned `.so` symlinks (`libxcb-icccm.so`, `libxcb-ewmh.so`, etc.) exposed via `LIBRARY_PATH` at link time and `LD_LIBRARY_PATH` at runtime when running tests directly.
-- **System Libraries**: `libxcb`, `libxcb-composite`, `libxcb-damage`, `libxcb-randr`, `libxcb-render`, `libxcb-shape`, `libxcb-shm`, `libxcb-xfixes`, `libxcb-cursor`, `libxcb-keysyms`, `libxcb-icccm`, `libxcb-ewmh`, `libxcb-xinerama`, `libfreetype`, `libharfbuzz` (optional at runtime), `libEGL`, `libGLESv2` (optional at runtime for GPU acceleration).
+- **System Libraries**: Optional runtime libraries loaded dynamically: `libharfbuzz` (optional text shaping), `libEGL`, `libGLESv2`, and `libgbm` (GPU/DRI3 acceleration). Neither FreeType nor `libxcb*` packages are required.
 
 ### Versioning Convention
 
@@ -246,11 +240,11 @@ A Pascal binding suite in `bindings/` (`xcb*`, `x11_keysymdef`) paired with firs
 # Check unit headers, doc links, and tracked artifacts
 python3 scripts/check-repo.py
 
-# Compile all 12 reactor modules (plus tools/ftml-embed) and install to ~/.pasbuild/repository/
+# Compile all 11 reactor modules (plus tools/ftml-embed) and install to ~/.pasbuild/repository/
 ./build.sh install
 
-# Run the complete reactor test suite across all 12 modules
-DISPLAY=:0 LD_LIBRARY_PATH="/home/afumi/.local/usr/lib/x86_64-linux-gnu${LD_LIBRARY_PATH:+:${LD_LIBRARY_PATH}}" ./build.sh test
+# Run the complete reactor test suite across all 11 modules
+DISPLAY=:0 ./build.sh test
 
 # Run subsystem microbenchmarks
 ./build.sh bench --suite all
@@ -284,7 +278,7 @@ Comprehensive guides and specifications are available in the [`docs/`](docs/) di
 - [**Image Subsystem Guide**](docs/image.md)
 - [**Canvas & 2D Graphics Guide**](docs/canvas.md)
 - [**Text Layout & Shaping Guide**](docs/text.md)
-- [**XCB & Window Manager Guide**](docs/xcb.md)
+- [**X11 Wire & Extensions Guide**](docs/x11.md)
 - [**WM Framework Specification**](docs/wm.md)
 - [**Compression & Hashing**](docs/utilities.md)
 - [**Testing**](docs/testing.md)

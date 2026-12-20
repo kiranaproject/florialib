@@ -153,13 +153,14 @@ end;
 
 function DecodePNGScanlines(const CompressedData: Pointer; const CompressedSize: Int32;
                             const W, H: Int32;
-                            const ColorType: Byte;
+                            const BitDepth, ColorType: Byte;
                             const HasPalette: Boolean;
                             const Palette: array of TRgbaPixel;
                             const HasTrnsKey: Boolean;
                             const TrnsGray, TrnsR, TrnsG, TrnsB: UInt16): TFloriaImage;
 var
   Bpp: Int32;
+  BitsPerPixel: Int32;
   RowBytes: Int32;
   Uncompressed: TBytes;
   PriorRow, CurrentRow: array of Byte;
@@ -167,24 +168,52 @@ var
   Row, X, SrcIdx: Int32;
   A, B, C: Byte;
   DstPixel: PBgraPixel;
-  PalIdx: Byte;
+  PalIdx: Int32;
+  Sample, MaxSample: Int32;
+  RawGray, RawR, RawG, RawB: Int32;
+
+  function SampleAt(const AX: Int32): Int32;
+  var
+    ByteIdx, BitShift: Int32;
+  begin
+    if BitDepth = 8 then
+      Exit(CurrentRow[AX])
+    else if BitDepth = 16 then
+      Exit(CurrentRow[AX * 2]);
+    ByteIdx := (AX * BitDepth) div 8;
+    BitShift := 8 - BitDepth - ((AX * BitDepth) mod 8);
+    Result := (Int32(CurrentRow[ByteIdx]) shr BitShift) and ((1 shl BitDepth) - 1);
+  end;
+
 begin
   Result := nil;
   if (W <= 0) or (H <= 0) or (CompressedData = nil) or (CompressedSize <= 0) then Exit;
 
   case ColorType of
-    0: Bpp := 1; // Gray
-    2: Bpp := 3; // RGB
-    3: Bpp := 1; // Palette
-    4: Bpp := 2; // Gray + Alpha
-    6: Bpp := 4; // RGBA
+    0: if not (BitDepth in [1, 2, 4, 8, 16]) then Exit;
+    2: if not (BitDepth in [8, 16]) then Exit;
+    3: if not (BitDepth in [1, 2, 4, 8]) then Exit;
+    4: if not (BitDepth in [8, 16]) then Exit;
+    6: if not (BitDepth in [8, 16]) then Exit;
   else
-    Bpp := 4;
+    Exit;
   end;
 
-  RowBytes := W * Bpp;
+  case ColorType of
+    0: BitsPerPixel := BitDepth; // Gray
+    2: BitsPerPixel := BitDepth * 3; // RGB
+    3: BitsPerPixel := BitDepth; // Palette
+    4: BitsPerPixel := BitDepth * 2; // Gray + Alpha
+    6: BitsPerPixel := BitDepth * 4; // RGBA
+  end;
+
+  Bpp := (BitsPerPixel + 7) div 8;
+  if Bpp < 1 then Bpp := 1;
+  RowBytes := (W * BitsPerPixel + 7) div 8;
   Uncompressed := ZlibDecompress(CompressedData, CompressedSize, H * (RowBytes + 1));
   if Length(Uncompressed) < H * (RowBytes + 1) then Exit;
+  MaxSample := (1 shl BitDepth) - 1;
+  if BitDepth >= 8 then MaxSample := 255;
 
   Result := TFloriaImage.Create(W, H, fpfBGRA32);
   SetLength(PriorRow, RowBytes);
@@ -222,29 +251,57 @@ begin
       case ColorType of
         0: // Grayscale
           begin
-            DstPixel^.B := CurrentRow[X];
-            DstPixel^.G := CurrentRow[X];
-            DstPixel^.R := CurrentRow[X];
-            if HasTrnsKey and (CurrentRow[X] = Byte(TrnsGray)) then
+            if BitDepth = 16 then
+            begin
+              RawGray := (Int32(CurrentRow[X * 2]) shl 8) or Int32(CurrentRow[X * 2 + 1]);
+              Sample := CurrentRow[X * 2];
+            end
+            else
+            begin
+              RawGray := SampleAt(X);
+              if BitDepth < 8 then
+                Sample := (RawGray * 255) div MaxSample
+              else
+                Sample := RawGray;
+            end;
+            DstPixel^.B := Byte(Sample);
+            DstPixel^.G := Byte(Sample);
+            DstPixel^.R := Byte(Sample);
+            if HasTrnsKey and (RawGray = Int32(TrnsGray)) then
               DstPixel^.A := 0
             else
               DstPixel^.A := 255;
           end;
         2: // RGB
           begin
-            DstPixel^.R := CurrentRow[X * 3 + 0];
-            DstPixel^.G := CurrentRow[X * 3 + 1];
-            DstPixel^.B := CurrentRow[X * 3 + 2];
-            if HasTrnsKey and (DstPixel^.R = Byte(TrnsR)) and
-                              (DstPixel^.G = Byte(TrnsG)) and
-                              (DstPixel^.B = Byte(TrnsB)) then
+            if BitDepth = 8 then
+            begin
+              RawR := CurrentRow[X * 3 + 0];
+              RawG := CurrentRow[X * 3 + 1];
+              RawB := CurrentRow[X * 3 + 2];
+              DstPixel^.R := Byte(RawR);
+              DstPixel^.G := Byte(RawG);
+              DstPixel^.B := Byte(RawB);
+            end
+            else
+            begin
+              RawR := (Int32(CurrentRow[X * 6 + 0]) shl 8) or Int32(CurrentRow[X * 6 + 1]);
+              RawG := (Int32(CurrentRow[X * 6 + 2]) shl 8) or Int32(CurrentRow[X * 6 + 3]);
+              RawB := (Int32(CurrentRow[X * 6 + 4]) shl 8) or Int32(CurrentRow[X * 6 + 5]);
+              DstPixel^.R := CurrentRow[X * 6 + 0];
+              DstPixel^.G := CurrentRow[X * 6 + 2];
+              DstPixel^.B := CurrentRow[X * 6 + 4];
+            end;
+            if HasTrnsKey and (RawR = Int32(TrnsR)) and
+                              (RawG = Int32(TrnsG)) and
+                              (RawB = Int32(TrnsB)) then
               DstPixel^.A := 0
             else
               DstPixel^.A := 255;
           end;
         3: // Indexed Palette
           begin
-            PalIdx := CurrentRow[X];
+            PalIdx := SampleAt(X);
             if HasPalette and (PalIdx < Length(Palette)) then
             begin
               DstPixel^.R := Palette[PalIdx].R;
@@ -254,25 +311,52 @@ begin
             end
             else
             begin
-              DstPixel^.R := PalIdx;
-              DstPixel^.G := PalIdx;
-              DstPixel^.B := PalIdx;
+              DstPixel^.R := Byte(PalIdx);
+              DstPixel^.G := Byte(PalIdx);
+              DstPixel^.B := Byte(PalIdx);
               DstPixel^.A := 255;
             end;
           end;
         4: // Gray + Alpha
           begin
-            DstPixel^.B := CurrentRow[X * 2 + 0];
-            DstPixel^.G := CurrentRow[X * 2 + 0];
-            DstPixel^.R := CurrentRow[X * 2 + 0];
-            DstPixel^.A := CurrentRow[X * 2 + 1];
+            if BitDepth = 8 then
+            begin
+              DstPixel^.B := CurrentRow[X * 2 + 0];
+              DstPixel^.G := CurrentRow[X * 2 + 0];
+              DstPixel^.R := CurrentRow[X * 2 + 0];
+              DstPixel^.A := CurrentRow[X * 2 + 1];
+            end
+            else
+            begin
+              DstPixel^.B := CurrentRow[X * 4 + 0];
+              DstPixel^.G := CurrentRow[X * 4 + 0];
+              DstPixel^.R := CurrentRow[X * 4 + 0];
+              DstPixel^.A := CurrentRow[X * 4 + 2];
+            end;
           end;
         6: // RGBA
           begin
-            DstPixel^.R := CurrentRow[X * 4 + 0];
-            DstPixel^.G := CurrentRow[X * 4 + 1];
-            DstPixel^.B := CurrentRow[X * 4 + 2];
-            DstPixel^.A := CurrentRow[X * 4 + 3];
+            if BitDepth = 8 then
+            begin
+              DstPixel^.R := CurrentRow[X * 4 + 0];
+              DstPixel^.G := CurrentRow[X * 4 + 1];
+              DstPixel^.B := CurrentRow[X * 4 + 2];
+              DstPixel^.A := CurrentRow[X * 4 + 3];
+            end
+            else if BitDepth = 16 then
+            begin
+              DstPixel^.R := CurrentRow[X * 8 + 0];
+              DstPixel^.G := CurrentRow[X * 8 + 2];
+              DstPixel^.B := CurrentRow[X * 8 + 4];
+              DstPixel^.A := CurrentRow[X * 8 + 6];
+            end
+            else
+            begin
+              DstPixel^.R := Byte((SampleAt(X * 4) * 255) div MaxSample);
+              DstPixel^.G := Byte((SampleAt(X * 4 + 1) * 255) div MaxSample);
+              DstPixel^.B := Byte((SampleAt(X * 4 + 2) * 255) div MaxSample);
+              DstPixel^.A := Byte((SampleAt(X * 4 + 3) * 255) div MaxSample);
+            end;
           end;
       end;
       Inc(DstPixel);
@@ -409,7 +493,8 @@ begin
       Exit;
     end;
 
-    Decoded := DecodePNGScanlines(IDATStream.FBuf, IDATStream.FSize, W, H, ColorType,
+    Decoded := DecodePNGScanlines(IDATStream.FBuf, IDATStream.FSize, W, H,
+                                  BitDepth, ColorType,
                                   HasPalette, Palette, HasTrnsKey, TrnsGray, TrnsR, TrnsG, TrnsB);
     if Assigned(Decoded) then
     begin
@@ -460,7 +545,7 @@ var
     if HasFcTL and (FrameDataStream.FSize > 0) then
     begin
       FrameImg := DecodePNGScanlines(FrameDataStream.FBuf, FrameDataStream.FSize,
-                                     FrameW, FrameH, ColorType, HasPalette, Palette,
+                                     FrameW, FrameH, BitDepth, ColorType, HasPalette, Palette,
                                      HasTrnsKey, TrnsGray, TrnsR, TrnsG, TrnsB);
       if Assigned(FrameImg) then
         AAnim.AddFrame(FrameImg, FrameDelayMs, FrameX, FrameY, FrameDisposal, FrameBlendOver);
@@ -632,7 +717,7 @@ begin
     if not HasAnimation and (FrameDataStream.FSize > 0) and (W > 0) and (H > 0) then
     begin
       FrameImg := DecodePNGScanlines(FrameDataStream.FBuf, FrameDataStream.FSize,
-                                     W, H, ColorType, HasPalette, Palette,
+                                     W, H, BitDepth, ColorType, HasPalette, Palette,
                                      HasTrnsKey, TrnsGray, TrnsR, TrnsG, TrnsB);
       if Assigned(FrameImg) then
         AAnim.AddFrame(FrameImg, 100, 0, 0, fdmDoNotDispose, False);

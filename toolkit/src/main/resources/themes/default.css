@@ -158,6 +158,11 @@ switch:checked {
     border-color: var(--accent-hover);
 }
 
+switch:disabled {
+    color: var(--text-disabled);
+    opacity: 0.6;
+}
+
 label {
     color: var(--text-color);
 }
@@ -211,6 +216,11 @@ checkbox, radio {
 checkbox:checked, radio:checked {
     background-color: var(--accent-color);
     border-color: var(--accent-hover);
+}
+
+checkbox:disabled, radio:disabled {
+    color: var(--text-disabled);
+    opacity: 0.6;
 }
 
 combobox {

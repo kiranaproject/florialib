@@ -1,63 +1,64 @@
-# Floria.XCB.WM — Window Manager Framework Specification
+# Floria.X11.WM — Window Manager Framework Specification
 
-## 1. Overview & Architecture
+## 1. Overview and architecture
 
-`Floria.XCB.WM` is a high-level, Object Pascal window management framework built on top of `xcb`, `xcb_ewmh`, and `xcb_icccm` (from `bindings/`). 
+`Floria.X11.WM` (`floria-x11`) is a pure-Pascal X11 window management framework built directly over `Floria.X11.Wire`, `Floria.X11.Core`, `Floria.X11.EWMH`, and `Floria.X11.ICCCM`, with no `libxcb` or `libX11` dependencies.
 
-The architecture is designed with a clear separation of concerns to serve two complementary roles in a desktop environment:
-1. **Window Manager (`Floria.XCB.WM`)**: Takes ownership of the root window via `SubstructureRedirect`, reparents client windows into decorated frames, manages stacking and focus, coordinates virtual desktops, and publishes EWMH state.
-2. **Desktop Shell Components (`Floria.XCB.Desktop`)**: Designed for panels, taskbars, docks, pagers, and system monitors that observe the EWMH state (`_NET_CLIENT_LIST`, `_NET_ACTIVE_WINDOW`, `_NET_WM_PID`, `_NET_CURRENT_DESKTOP`) without claiming WM redirection.
+The architecture separates window management from desktop shell clients:
+1. **Window manager (`Floria.X11.WM`)**: Claims root `SubstructureRedirect`, reparents client windows into decorated frames, manages stacking and focus, coordinates virtual desktops, and publishes EWMH state.
+2. **Compositor (`Floria.X11.WM.Compositor`)**: Uses `Floria.X11.Composite`, `Floria.X11.Damage`, `Floria.X11.XFixes`, and `Floria.X11.Render.Pictures` to maintain redirected offscreen pixmaps and composites damaged regions cleanly.
 
 ```
                          ┌─────────────────────────────────┐
-                         │            X11 Server           │
+                         │            X11 server           │
                          └───────────────┬─────────────────┘
-                                         │ libxcb
+                                         │ Wire socket (Floria.X11.Wire)
                                          ▼
                          ┌─────────────────────────────────┐
-                         │    xcb & Extensions (bindings)  │
-                         │    (icccm, ewmh, randr, etc.)   │
+                         │  X11 core and extension units   │
+                         │  (ICCCM, EWMH, RandR, Composite,│
+                         │   Damage, Render, Shape, XFixes)│
                          └───────┬─────────────────┬───────┘
                                  │                 │
             ┌────────────────────┴───┐         ┌───┴────────────────────┐
             ▼                        ▼         ▼                        ▼
   ┌───────────────────┐    ┌─────────────────────────────────┐   ┌───────────────────────┐
-  │  Floria.XCB.WM    │    │       Floria.XCB.Desktop        │   │    Floria-Toolkit     │
+  │   Floria.X11.WM   │    │    Floria.X11.WM.Compositor     │   │    floria-toolkit     │
   ├───────────────────┤    ├─────────────────────────────────┤   ├───────────────────────┤
-  │ • SubstructureRedir│   │ • EWMH State Watcher            │   │ • Frame Painters      │
-  │ • Frame Reparent  │    │ • Taskbar / Panel Helpers       │   │ • Custom Titlebars    │
-  │ • Stack & Focus   │    │ • Process ID (_NET_WM_PID)      │   │ • Widget UI Tree      │
-  │ • Workspaces/EWMH │    │ • Strut / Workarea Reservations │   │                       │
+  │ • SubstructureRedir│   │ • NameWindowPixmap redirection  │   │ • Frame painters      │
+  │ • Frame reparent  │    │ • Incremental Damage tracking   │   │ • Custom titlebars    │
+  │ • Stack and focus │    │ • Region subtraction            │   │ • Widget UI tree      │
+  │ • Workspaces/EWMH │    │ • Overlay presentation          │   │                       │
   └───────────────────┘    └─────────────────────────────────┘   └───────────────────────┘
 ```
 
 ---
 
-## 2. Core Data Types & Records
+## 2. Core data types and records
 
-### `TXCBFrameMetrics`
+### `TX11FrameMetrics`
 Defines the spatial geometry and border insets for client window decoration frames:
 ```pascal
 type
-  TXCBFrameInsets = record
+  TX11FrameInsets = record
     Left   : Int32;
     Top    : Int32;
     Right  : Int32;
     Bottom : Int32;
   end;
 
-  TXCBFrameMetrics = record
+  TX11FrameMetrics = record
     TitlebarHeight : Int32; // Height of the top titlebar (e.g. 24px)
     BorderWidth    : Int32; // Width of surrounding window border (e.g. 1px)
-    Insets         : TXCBFrameInsets; // Total frame insets surrounding the client
+    Insets         : TX11FrameInsets; // Total frame insets surrounding the client
   end;
 ```
 
-### `TXCBWindowState` & Flags
+### `TX11WindowState` and flags
 Tracks window state transitions and EWMH properties:
 ```pascal
 type
-  TXCBWindowStateFlag = (
+  TX11WindowStateFlag = (
     wsMinimized,
     wsMaximizedHorz,
     wsMaximizedVert,
@@ -68,9 +69,9 @@ type
     wsHidden,
     wsFocused
   );
-  TXCBWindowState = set of TXCBWindowStateFlag;
+  TX11WindowState = set of TX11WindowStateFlag;
 
-  TXCBWindowType = (
+  TX11WindowType = (
     wtNormal,
     wtDialog,
     wtDock,
@@ -84,84 +85,84 @@ type
 
 ---
 
-## 3. Client Representation (`TXCBWMClient`)
+## 3. Client representation (`TX11WMClient`)
 
-The `TXCBWMClient` class represents an actively managed top-level client application window and its surrounding decoration frame.
+`TX11WMClient` represents an actively managed top-level client application window and its surrounding decoration frame.
 
 ### Properties
-- `ClientWindow`: `xcb_window_t` — The raw client application window ID.
-- `FrameWindow`: `xcb_window_t` — The window manager's reparented container frame.
+- `ClientWindow`: `UInt32` — Raw client X11 resource ID.
+- `FrameWindow`: `UInt32` — Reparented container frame window ID.
 - `Title`: `string` — Synchronized from `_NET_WM_NAME` or `WM_NAME`.
 - `WindowClass`: `string` — Instance and class names from `WM_CLASS`.
 - `Pid`: `UInt32` — Process ID from `_NET_WM_PID`.
 - `Desktop`: `Int32` — Virtual desktop index (or `$FFFFFFFF` for sticky).
-- `WindowType`: `TXCBWindowType` — Detected from `_NET_WM_WINDOW_TYPE`.
-- `State`: `TXCBWindowState` — Current state set.
-- `CurrentRect`: `TXCBRect` — Current frame geometry (X, Y, Width, Height).
-- `RestoredRect`: `TXCBRect` — Cached geometry used when unmaximizing or exiting fullscreen.
-- `SupportsDeleteWindow`: `Boolean` — `True` if `WM_DELETE_WINDOW` protocol is present.
-- `SupportsTakeFocus`: `Boolean` — `True` if `WM_TAKE_FOCUS` protocol is present.
+- `WindowType`: `TX11WindowType` — Detected from `_NET_WM_WINDOW_TYPE`.
+- `State`: `TX11WindowState` — Current state set.
+- `CurrentRect`: `TX11WMRect` — Current frame geometry (`X`, `Y`, `Width`, `Height`).
+- `RestoredRect`: `TX11WMRect` — Cached geometry used when unmaximizing or exiting fullscreen.
+- `SupportsDeleteWindow`: `Boolean` — `True` when `WM_DELETE_WINDOW` protocol is present.
+- `SupportsTakeFocus`: `Boolean` — `True` when `WM_TAKE_FOCUS` protocol is present.
 
-### Operations & State Transitions
+### Operations and state transitions
 - `procedure Activate();` — Raises the frame window, focuses input, and updates `_NET_ACTIVE_WINDOW`.
-- `procedure Close();` — Gracefully requests termination via `WM_DELETE_WINDOW` client message (or `xcb_kill_client` fallback).
+- `procedure Close();` — Gracefully requests termination via `WM_DELETE_WINDOW` client message (or `X11KillClient` fallback).
 - `procedure Maximize();` / `procedure Restore();` — Toggles maximization, adjusts to available screen workarea, and preserves restored bounds.
 - `procedure Minimize();` — Unmaps the frame and updates state to iconic.
-- `procedure SetFullscreen(const AFullscreen: Boolean);` — Removes decoration insets and expands over the entire display monitor.
+- `procedure SetFullscreen(const AFullscreen: Boolean);` — Removes decoration insets and expands over the display monitor.
 - `procedure Move(const AX, AY: Int32);` — Moves the frame container.
-- `procedure Resize(const AWidth, AHeight: Int32);` — Resizes frame and reposition/resizes child client window according to insets.
+- `procedure Resize(const AWidth, AHeight: Int32);` — Resizes frame and child client window according to insets.
 - `procedure SetDesktop(const ADesktopIndex: Int32);` — Moves client between virtual workspaces.
 
 ---
 
-## 4. Window Manager Core (`TXCBWindowManager`)
+## 4. Window manager core (`TX11WindowManager`)
 
-`TXCBWindowManager` is the master controller managing root redirection, event routing, and EWMH synchronization.
+`TX11WindowManager` is the master controller managing root redirection, event routing, and EWMH synchronization.
 
-### Lifecycle & Initialization
-1. **Connect**: Connects to the X server or attaches to an existing `Pxcb_connection_t`.
-2. **Claim Ownership**: Sets `XCB_EVENT_MASK_SUBSTRUCTURE_REDIRECT` and `XCB_EVENT_MASK_SUBSTRUCTURE_NOTIFY` on the root window using checked requests. Detects `BadAccess` to cleanly abort if another window manager is already running.
-3. **EWMH Initialization**: Creates a supporting WM check window, registers `_NET_SUPPORTED` atoms, publishes `_NET_SUPPORTING_WM_CHECK`, and sets `_NET_WM_NAME`.
-4. **Initial Window Scan**: Queries existing top-level windows via `xcb_query_tree` and manages windows that were started before the WM launched.
+### Lifecycle and initialization
+1. **Connect**: Connects directly via `TX11Connection` or attaches to an existing connection.
+2. **Claim ownership**: Sets `SubstructureRedirect` and `SubstructureNotify` on the root window using checked `ChangeWindowAttributes`. Detects `BadAccess` cleanly if another window manager is active.
+3. **EWMH initialization**: Creates a supporting WM check window, registers `_NET_SUPPORTED` atoms, publishes `_NET_SUPPORTING_WM_CHECK`, and sets `_NET_WM_NAME`.
+4. **Initial window scan**: Queries existing top-level windows via `X11QueryTreeSync` and adopts pre-existing windows.
 
-### Window Filtering & Decoration Policy
-- **Override-Redirect Bypass**: Windows with `override_redirect = 1` (menus, tooltips, popups) are never reparented or managed.
-- **Dock & Desktop Bypass**: Windows with `_NET_WM_WINDOW_TYPE_DOCK` (panels) or `_NET_WM_WINDOW_TYPE_DESKTOP` (wallpaper managers) are mapped directly without frame reparenting or titlebars.
-- **Normal & Dialog Windows**: Reparented into frame windows with configured `TXCBFrameMetrics`.
+### Window filtering and decoration policy
+- **Override-redirect bypass**: Windows with `override_redirect = 1` (menus, tooltips, popups) are never reparented or managed.
+- **Dock and desktop bypass**: Windows with `_NET_WM_WINDOW_TYPE_DOCK` or `_NET_WM_WINDOW_TYPE_DESKTOP` are mapped directly without frame reparenting or titlebars.
+- **Normal and dialog windows**: Reparented into frame windows with configured `TX11FrameMetrics`.
 
-### Virtual Desktops / Workspaces
-- `DesktopCount: Int32` — Number of workspaces (advertised via `_NET_NUMBER_OF_DESKTOPS`).
-- `CurrentDesktop: Int32` — Active workspace index (advertised via `_NET_CURRENT_DESKTOP`).
+### Virtual desktops and workspaces
+- `DesktopCount: Int32` — Number of workspaces (`_NET_NUMBER_OF_DESKTOPS`).
+- `CurrentDesktop: Int32` — Active workspace index (`_NET_CURRENT_DESKTOP`).
 - `DesktopNames: TStringList` — Workspace names (`_NET_DESKTOP_NAMES`).
-- **Switching Logic**: Unmaps non-sticky clients of the previous desktop and maps clients belonging to the newly selected desktop.
+- **Switching logic**: Unmaps non-sticky clients of the previous desktop and maps clients belonging to the newly selected desktop.
 
-### Interactive Operations
-- **Mouse Drag Tracking**: Titlebar drag-to-move and frame border drag-to-resize.
-- **EWMH Move/Resize**: Responds to `_NET_WM_MOVERESIZE` client messages triggered by client-side decorated apps.
+### Interactive operations
+- **Mouse drag tracking**: Titlebar drag-to-move and frame border drag-to-resize.
+- **EWMH move/resize**: Responds to `_NET_WM_MOVERESIZE` client messages triggered by client-side decorated windows.
 
-### Event Processing & Extensibility
-- `function ProcessEvent(const AEvent: Pxcb_generic_event_t): Boolean;`
-- `procedure Run();` — Main event loop with clean shutdown support.
-- **Virtual Hooks & Callbacks**:
-  - `DoOnClientMapped(const AClient: TXCBWMClient); virtual;`
-  - `DoOnClientUnmapped(const AClient: TXCBWMClient); virtual;`
-  - `DoOnClientActivated(const AClient: TXCBWMClient); virtual;`
-  - `DoOnClientConfigure(const AClient: TXCBWMClient); virtual;`
+### Event processing and extensibility
+- `function ProcessEvent(const ARawEvent: TBytes): Boolean;`
+- `procedure Run();` — Main `poll()`-based event loop with clean shutdown support.
+- **Virtual hooks and callbacks**:
+  - `DoOnClientMapped(const AClient: TX11WMClient); virtual;`
+  - `DoOnClientUnmapped(const AClient: TX11WMClient); virtual;`
+  - `DoOnClientActivated(const AClient: TX11WMClient); virtual;`
+  - `DoOnClientConfigure(const AClient: TX11WMClient); virtual;`
   - `DoOnDesktopChanged(const AOldDesktop, ANewDesktop: Int32); virtual;`
-  - `property OnFramePaint: TXCBFramePaintEvent read ... write ...;`
+  - `property OnFramePaint: TX11FramePaintEvent read ... write ...;`
 
 ---
 
-## 5. Testing & Verification
+## 5. Testing and verification
 
-### Test Suite (`xcb/src/test/pascal/floria.xcb.wm.test.pas`)
-- **Offline / Mockable Unit Tests**:
+### Test suites (`x11/src/test/pascal/floria.x11.wm*.test.pas`)
+- **Offline unit tests**:
   - Frame metrics and geometry calculations.
   - State machine transitions (maximize, restore, fullscreen, minimize).
-  - Virtual desktop filtering (which clients map/unmap during desktop switch).
+  - Virtual desktop filtering during workspace switches.
   - ICCCM size constraints and aspect ratio clamping.
-- **Live XCB Integration Tests**:
-  - EWMH atom initialization and check window creation (safeguarded when running headless or without `$DISPLAY`).
-- **Workflow Compliance**:
-  - Run `DISPLAY=:0 LD_LIBRARY_PATH="/home/afumi/.local/usr/lib/x86_64-linux-gnu${LD_LIBRARY_PATH:+:${LD_LIBRARY_PATH}}" pasbuild test -m floria-xcb --compiler ~/.local/bin/blaise` (`E:0 F:0`).
-  - Install with `pasbuild install -m floria-xcb --compiler ~/.local/bin/blaise`.
+- **Live X11 integration tests**:
+  - EWMH atom initialization and check window creation (gated cleanly when running without `$DISPLAY`).
+- **Workflow commands**:
+  - Run `DISPLAY=:0 pasbuild test -m floria-x11 --compiler ~/.local/bin/blaise`.
+  - Install with `pasbuild install -m floria-x11 --compiler ~/.local/bin/blaise`.

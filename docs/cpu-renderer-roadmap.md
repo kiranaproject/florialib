@@ -3,10 +3,12 @@
 > [!NOTE]
 > Status: Completed. `fpgui-framework` and all `agg_*` imports have been removed
 > across `florialib` and consolidated modules, replaced by `Floria.Raster.*`,
-> `Floria.Font.FreeType`, `Floria.Canvas.CPU`, and `Floria.DynLib`. This
-> invariant is enforced by `scripts/check-repo.py`.
+> the pure Object Pascal font engine (`Floria.Font.*`), `Floria.Canvas.CPU`,
+> and `Floria.DynLib`. The dynamic `libfreetype` binding used during the
+> initial cut-over has since been replaced by first-party sfnt/CFF/rasterizer
+> units. These invariants are enforced by `scripts/check-repo.py`.
 
-This specification defines the engineering plan to replace the `fpgui-framework` (`extras/aggpas`) dependency in `florialib` and `floria-toolkit` with first-party pure Object Pascal CPU rendering units (`Floria.Raster.*`, `Floria.Font.FreeType`, and `Floria.Canvas.CPU`).
+This specification records the engineering plan that replaced the `fpgui-framework` (`extras/aggpas`) dependency in `florialib` and `floria-toolkit` with first-party pure Object Pascal CPU rendering units (`Floria.Raster.*`, the pure font engine, and `Floria.Canvas.CPU`).
 
 ---
 
@@ -61,7 +63,7 @@ All CPU rendering lives under first-party dotted namespaces in `florialib` along
 
 1. **Clean Native Naming**: New backend resides in `Floria.Canvas.CPU` (`TFloriaCanvasCPU = class(TFloriaCanvas)`), supported by modular internal raster units (`Floria.Raster.*`) and `Floria.Font.FreeType`. Downstream `floria-toolkit` migrates cleanly from `*Agg` identifiers (`TFtCanvasAgg`) to `TFtCanvasCPU`.
 2. **256-Level Analytic AA Scanline Cell Rasterizer**: `Floria.Raster.*` implements 24.8 fixed-point subpixel edge coverage (`TFloriaRasterCell` accumulation sorted by `(Y, X)`), nonzero and even-odd winding accumulation, gamma LUT mapping, and unpacked 8-bit coverage horizontal span emission. This preserves sub-pixel fidelity and pixel determinism tested by `tools/pathgolden`.
-3. **Dynamic FreeType FFI (`libfreetype.so.6`)**: `Floria.Font.FreeType` loads FreeType dynamically via `dynlibs`, mirroring `Floria.Text.HarfBuzz`. `TFloriaGlyphCache` owns gamma tables, 8-bit grayscale glyph bitmaps, color BGRA strikes (`FT_Select_Size`, `FT_LOAD_COLOR` for `Floria.Text.Emoji`), and outline paths without `agg_font_*`.
+3. **Pure Font Engine**: `Floria.Font.SFNT`, `Floria.Font.CFF`, `Floria.Font.Raster`, and `Floria.Font.Engine` parse TrueType/CFF outlines, cmap metrics, kerning, and CBDT/CBLC color bitmaps and rasterize glyphs with a 24.8 fixed-point cell accumulator, without `agg_font_*` or `libfreetype`.
 4. **Dedicated Direct Path Stroker (`Floria.Raster.Stroke`)**: Stroking uses fast direct polyline contour expansion supporting Miter, Bevel, and Round joins plus Butt, Square, and Round caps, avoiding polygon boolean self-union overhead on routine strokes while keeping `Floria.Path.Engine.Offset` for explicit geometric inflation and boolean modeling.
 5. **Dual-Backend Parallel Migration**: `Floria.Canvas.Agg` remains compilable and tested alongside `Floria.Canvas.CPU` until A/B pixel diff golden tests verify parity, downstream consumers cut over cleanly, and AggPas is deleted in one controlled final phase.
 

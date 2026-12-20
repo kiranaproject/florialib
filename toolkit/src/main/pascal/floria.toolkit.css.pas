@@ -866,11 +866,39 @@ type
     function IsChecked(): Boolean;
   end;
 
+function FtHasPseudoFlag(const APseudo, AFlag: string): Boolean;
+var
+  i, len, tokStart, tokLen, flagLen: Int32;
+  tok: string;
+begin
+  Result := False;
+  len := Length(APseudo);
+  flagLen := Length(AFlag);
+  if (len = 0) or (flagLen = 0) then Exit;
+
+  i := 0;
+  while i < len do
+  begin
+    while (i < len) and ((APseudo[i] = Ord(':')) or (APseudo[i] <= 32)) do
+      Inc(i);
+    tokStart := i;
+    while (i < len) and (APseudo[i] <> Ord(':')) and (APseudo[i] > 32) do
+      Inc(i);
+    tokLen := i - tokStart;
+    if tokLen = flagLen then
+    begin
+      tok := Copy(APseudo, tokStart, tokLen);
+      if SameText(tok, AFlag) then
+        Exit(True);
+    end;
+  end;
+end;
+
 constructor TFtCSSElementAdapter.Create(const AElementType, AId, AClasses, APseudo: string; const AParent: ICSSElement);
 var
   cleanPseudo: string;
   sl: TList<string>;
-  i: Int32;
+  i, pIdx, pLen, tokStart: Int32;
 begin
   inherited Create();
   FTagName := AElementType;
@@ -888,15 +916,31 @@ begin
         FClasses.Add(Trim(sl[i]));
   end;
 
-  cleanPseudo := LowerCase(Trim(APseudo));
-  if (cleanPseudo <> '') and (cleanPseudo[0] = Ord(':')) then
-    Delete(cleanPseudo, 0, 1);
+  FHovered  := False;
+  FFocused  := False;
+  FActive   := False;
+  FDisabled := False;
+  FChecked  := False;
 
-  FHovered  := cleanPseudo = 'hover';
-  FFocused  := cleanPseudo = 'focus';
-  FActive   := cleanPseudo = 'active';
-  FDisabled := cleanPseudo = 'disabled';
-  FChecked  := cleanPseudo = 'checked';
+  pIdx := 0;
+  pLen := Length(APseudo);
+  while pIdx < pLen do
+  begin
+    while (pIdx < pLen) and ((APseudo[pIdx] = Ord(':')) or (APseudo[pIdx] <= 32)) do
+      Inc(pIdx);
+    tokStart := pIdx;
+    while (pIdx < pLen) and (APseudo[pIdx] <> Ord(':')) and (APseudo[pIdx] > 32) do
+      Inc(pIdx);
+    if pIdx > tokStart then
+    begin
+      cleanPseudo := LowerCase(Copy(APseudo, tokStart, pIdx - tokStart));
+      if cleanPseudo = 'hover' then FHovered := True
+      else if cleanPseudo = 'focus' then FFocused := True
+      else if cleanPseudo = 'active' then FActive := True
+      else if cleanPseudo = 'disabled' then FDisabled := True
+      else if cleanPseudo = 'checked' then FChecked := True;
+    end;
+  end;
 
   // If element is not root, provide a virtual window parent
   // so descendant rules like "window button" or ".dark button" match as well as compound selectors
@@ -1214,8 +1258,8 @@ var
   adapter: ICSSElement;
 begin
   isDark := (Pos('dark', LowerCase(AClasses)) >= 0);
-  isHover := SameText(APseudo, 'hover') or (APseudo = ':hover');
-  isDisabled := SameText(APseudo, 'disabled') or (APseudo = ':disabled');
+  isHover := FtHasPseudoFlag(APseudo, 'hover');
+  isDisabled := FtHasPseudoFlag(APseudo, 'disabled');
 
   if isDark then
   begin
@@ -2218,8 +2262,8 @@ begin
   if isRootElem then Exit;
 
   isDark := (Pos('dark', LowerCase(AClasses)) >= 0) or GCssDarkMode;
-  isHover := SameText(APseudo, 'hover') or (APseudo = ':hover');
-  isDisabled := SameText(APseudo, 'disabled') or (APseudo = ':disabled');
+  isHover := FtHasPseudoFlag(APseudo, 'hover');
+  isDisabled := FtHasPseudoFlag(APseudo, 'disabled');
 
   rootNormalStyle.Init();
   if isDark then

@@ -5,30 +5,20 @@ interface
 
 uses
   Floria.DynLib, SysUtils, Classes, Floria.Geometry,
-  xcb, xcb_keysyms, xcb_cursor, xcb_icccm, xcb_shape, x11_keysymdef,
+  Floria.X11.Wire, Floria.X11.Core, Floria.X11.KeySyms, Floria.X11.Keyboard,
+  Floria.X11.ICCCM, Floria.X11.Selection, Floria.X11.Shape, Floria.X11.Render, Floria.X11.Cursor,
   Floria.Canvas.CPU, Floria.Toolkit.Types, Floria.Toolkit.Canvas, Floria.Toolkit.Widget, Floria.Toolkit.Theme, Floria.Toolkit.CSS, Floria.Toolkit.Animation, Floria.Toolkit.Window, Floria.Toolkit.Xdnd;
 
 type
-  TFtXcbRectArray = array of xcb_rectangle_t;
-
-
-  TMWMHints = record
-    flags: culong;
-    functions: culong;
-    decorations: culong;
-    input_mode: clong;
-    status: culong;
-  end;
-  PMWMHints = ^TMWMHints;
+  TX11Bytes = Floria.X11.Wire.TBytes;
+  PX11GenericEvent = PByte;
+  TFtXcbRectArray = array of TX11Rect;
 
   TFT_pollfd = record
     fd: cint;
     events: cshort;
     revents: cshort;
   end;
-
-  Pxcb_map_notify_event_t = ^xcb_map_notify_event_t;
-  Pxcb_property_notify_event_t = ^xcb_property_notify_event_t;
 
 function libc_poll(fds: Pointer; nfds: culong; timeout: cint): cint; cdecl; external 'c' name 'poll';
 
@@ -38,26 +28,22 @@ const
 type
   TFtX11Window = class(TFtCustomWindow)
   protected
-    FConnection: Pxcb_connection_t;
-    FWindow: xcb_window_t;
-    FGC: xcb_gcontext_t;
+    FConnection: TX11Connection;
+    FWindow: UInt32;
+    FGC: UInt32;
     FScratchBuffer: Pointer;
     FScratchBufferSize: UInt32;
-    FVisual: xcb_visualid_t;
+    FVisual: UInt32;
     FDepth: Byte;
-    FColormap: xcb_colormap_t;
+    FColormap: UInt32;
     FHasPendingResize: Boolean;
-    // A popup grab requested before the window was viewable. A window managed by a WM is
-    // not mapped when the client asks for it: the request becomes a MapRequest, the WM
-    // reparents and maps the frame, and only then is the client viewable. Grabbing
-    // immediately therefore fails with NotViewable, and the popup would never dismiss.
     FPopupGrabPending: Boolean;
     FPendingResizeW: Int32;
     FPendingResizeH: Int32;
     FLastResizeTime: UInt64;
     FLastConfigureTime: UInt64;
     FLastResizeRenderTime: UInt64;
-    FXdndSourceWin: xcb_window_t;
+    FXdndSourceWin: UInt32;
     FXdndVersion: Byte;
     FXdndMimeList: string;
     FXdndLastAction: Int32;
@@ -69,17 +55,16 @@ type
     FXdndDropY: Int32;
     FXdndDropState: UInt32;
     FXdndDropMime: string;
-    FXdndDropTargetAtom: xcb_atom_t;
-    FCurrentCursor: xcb_cursor_t;
-    // Last input shape applied, so a repaint does not re-issue the same request.
+    FXdndDropTargetAtom: UInt32;
+    FCurrentCursor: UInt32;
     FShapeRadius: Float64;
     FShapeW: Int32;
     FShapeH: Int32;
     FShapeApplied: Boolean;
 
-    procedure HandleXdndClientMessage(cm: Pxcb_client_message_event_t);
-    procedure HandleXdndSelectionRequest(req: Pxcb_selection_request_event_t);
-    procedure HandleXdndSelectionNotify(sn: Pxcb_selection_notify_event_t);
+    procedure HandleXdndClientMessage(const ev: TX11Event);
+    procedure HandleXdndSelectionRequest(const req: TX11Event);
+    procedure HandleXdndSelectionNotify(const sn: TX11Event);
     procedure UpdateNetWmState();
     procedure UpdateBlurBehindRegion();
     procedure UpdateWmNormalHints();
@@ -146,11 +131,12 @@ type
     procedure WidgetDestroyed(AWidget: TFtWidget); override;
 
     procedure HandleEvents();
-    procedure HandleGenericEvent(Event: Pxcb_generic_event_t);
+    procedure HandleRawEvent(const ARaw: TX11Bytes); virtual;
+    procedure HandleGenericEvent(Event: PX11GenericEvent);
 
-    property Window: xcb_window_t read FWindow;
-    property Connection: Pxcb_connection_t read FConnection;
-    property Display: Pxcb_connection_t read FConnection; // For backwards compatibility
+    property Window: UInt32 read FWindow;
+    property Connection: TX11Connection read FConnection;
+    property Display: TX11Connection read FConnection; // For backwards compatibility
   end;
 
   TFtHintWindow = class(TFtWidget)
@@ -170,17 +156,22 @@ type
   end;
 
 var
-  GConnection: Pxcb_connection_t = nil;
-  GDisplay: Pxcb_connection_t = nil; // For backwards compatibility
-  GScreen: Pxcb_screen_t = nil;
-  GKeySymbols: Pxcb_key_symbols_t = nil;
-  GCursorContext: Pxcb_cursor_context_t = nil;
-  GCursorIBeam: xcb_cursor_t = 0;
-  GCursorSizeH: xcb_cursor_t = 0;
-  GCursorSizeV: xcb_cursor_t = 0;
-  GCursorHand:      xcb_cursor_t = 0;
-  GCursorCrosshair: xcb_cursor_t = 0;
-  GCursorMove:      xcb_cursor_t = 0;
+  GConnection: TX11Connection = nil;
+  GDisplay: TX11Connection = nil; // For backwards compatibility
+  GHasScreen: Boolean = False;
+  GScreen: TX11ScreenInfo;
+  GScreenRoot: UInt32 = 0;
+  GKeySymbols: TX11KeySymbols = nil;
+  GCursorContext: TX11CursorContext = nil;
+  GShapeInfo: TX11ShapeInfo;
+  GShmInfo: TX11ShmInfo;
+  GRenderInfo: TX11RenderInfo;
+  GCursorIBeam: UInt32 = 0;
+  GCursorSizeH: UInt32 = 0;
+  GCursorSizeV: UInt32 = 0;
+  GCursorHand:      UInt32 = 0;
+  GCursorCrosshair: UInt32 = 0;
+  GCursorMove:      UInt32 = 0;
   GRunning: Boolean = False;
 
 // Longest the main loop will block while idle and no animation is running. One
@@ -197,7 +188,7 @@ procedure FtBackendQuit();
 procedure FtBackendCleanup();
 procedure FtGrabMenuInput(AWindow: TFtCustomWindow);
 procedure FtUngrabMenuInput(AWindow: TFtCustomWindow);
-function FindWindowByHandle(AWindow: xcb_window_t): TFtX11Window;
+function FindWindowByHandle(AWindow: UInt32): TFtX11Window;
 function HasMainWindows(): Boolean;
 procedure FtSetClipboardText(const AText: string);
 function FtGetClipboardText(): string;
@@ -222,7 +213,7 @@ function KeySymToLower(sym: UInt32): UInt32;
 function TranslateKeySym(AK0, AK1: UInt32; AState: UInt32): UInt32;
 
 // Looks up and resolves keysym for a given keycode and modifier state via GKeySymbols.
-function LookupKeySym(AKeycode: xcb_keycode_t; AState: UInt32): UInt32;
+function LookupKeySym(AKeycode: Byte; AState: UInt32): UInt32;
 
 // True when libxkbcommon was found and is being used for the conversion. Only
 // affects legacy script keysyms (see KeySymToUtf8); tests use it to decide
@@ -236,8 +227,8 @@ procedure FtSetHintDelay(ADelayMs: Int32);
 function FtGetHintDelay(): Int32;
 
 type
-  TFtEventFilterFunc  = function(Event: Pxcb_generic_event_t): Boolean;
-  TFtEventFilterEvent = function(Event: Pxcb_generic_event_t): Boolean of object;
+  TFtEventFilterFunc  = function(Event: PX11GenericEvent): Boolean;
+  TFtEventFilterEvent = function(Event: PX11GenericEvent): Boolean of object;
   TFtTickProc         = procedure();
   TFtTickEvent        = procedure(Sender: TObject) of object;
   TFtRuntimeTickEvent = function(ANowMs: UInt64; out ANextDelayMs: Int32): Boolean of object;
@@ -294,7 +285,7 @@ function WaitBudgetMs(const ANowMs: UInt64; const AFrameStartMs: UInt64;
 // to its rounded background. Empty when there is no radius, which callers read as
 // "no shape". Exposed for tests: the arithmetic is the part that can be wrong.
 function FtBuildRoundedInputRects(AW, AH: Int32; ARadius: Float64): TFtXcbRectArray;
-procedure FtSyncThemeFromRoot(const AChangedAtom: xcb_atom_t = 0);
+procedure FtSyncThemeFromRoot(const AChangedAtom: UInt32 = 0);
 
 implementation
 
@@ -306,76 +297,75 @@ begin
   Result := TFtX11Window.Create(W, H, ATitle);
 end;
 
-procedure c_free(p: Pointer); cdecl; external 'c' name 'free';
 function libc_getpid(): cint; cdecl; external 'c' name 'getpid';
 
 var
-  atomWMProtocols: xcb_atom_t = 0;
-  atomWMDeleteWindow: xcb_atom_t = 0;
-  atomWMTakeFocus: xcb_atom_t = 0;
-  atomWMName: xcb_atom_t = 0;
-  atomWMNormalHints: xcb_atom_t = 0;
-  atomNetWmPid: xcb_atom_t = 0;
-  atomClipboard: xcb_atom_t = 0;
-  atomUTF8String: xcb_atom_t = 0;
-  atomTargets: xcb_atom_t = 0;
-  atomGnomeCopiedFiles: xcb_atom_t = 0;
-  atomUriList: xcb_atom_t = 0;
-  atomFtSelection: xcb_atom_t = 0;
-  atomMotifWmHints: xcb_atom_t = 0;
-  atomNetWmName: xcb_atom_t = 0;
-  atomNetWmIconName: xcb_atom_t = 0;
-  atomNetWmState: xcb_atom_t = 0;
-  atomNetWmStateSkipTaskbar: xcb_atom_t = 0;
-  atomNetWmStateSkipPager: xcb_atom_t = 0;
-  atomNetWmWindowType: xcb_atom_t = 0;
-  atomNetWmWindowTypeNormal: xcb_atom_t = 0;
-  atomNetWmWindowTypeDialog: xcb_atom_t = 0;
-  atomNetWmWindowTypePopupMenu: xcb_atom_t = 0;
-  atomNetWmWindowTypeDropdownMenu: xcb_atom_t = 0;
-  atomNetWmWindowTypeTooltip: xcb_atom_t = 0;
-  atomNetWmWindowTypeUtility: xcb_atom_t = 0;
-  atomNetWmWindowTypeDock: xcb_atom_t = 0;
-  atomNetWmWindowTypeDesktop: xcb_atom_t = 0;
-  atomNetWmStrut: xcb_atom_t = 0;
-  atomNetWmStrutPartial: xcb_atom_t = 0;
-  atomNetWmWindowOpacity: xcb_atom_t = 0;
-  atomBlurRegionNet: xcb_atom_t = 0;
-  atomBlurRegionKde: xcb_atom_t = 0;
-  atomWMTransientFor: xcb_atom_t = 0;
-  atomNetActiveWindow: xcb_atom_t = 0;
-  atomNetWmStateModal: xcb_atom_t = 0;
-  atomNetWmStateAbove: xcb_atom_t = 0;
-  atomNetWmMoveresize: xcb_atom_t = 0;
-  atomNetWmExtendedClientArea: xcb_atom_t = 0;
-  atomNetWmStateExtendedClientArea: xcb_atom_t = 0;
-  atomNetWmWindowControlsInset: xcb_atom_t = 0;
-  atomSamarindaTheme: xcb_atom_t = 0;
-  atomSamarindaThemeDark: xcb_atom_t = 0;
-  atomNetWmTheme: xcb_atom_t = 0;
-  atomXdndAware: xcb_atom_t = 0;
-  atomXdndEnter: xcb_atom_t = 0;
-  atomXdndPosition: xcb_atom_t = 0;
-  atomXdndStatus: xcb_atom_t = 0;
-  atomXdndLeave: xcb_atom_t = 0;
-  atomXdndDrop: xcb_atom_t = 0;
-  atomXdndFinished: xcb_atom_t = 0;
-  atomXdndSelection: xcb_atom_t = 0;
-  atomXdndTypeList: xcb_atom_t = 0;
-  atomXdndActionCopy: xcb_atom_t = 0;
-  atomXdndActionMove: xcb_atom_t = 0;
-  atomXdndActionLink: xcb_atom_t = 0;
-  atomXdndActionAsk: xcb_atom_t = 0;
-  atomXdndActionPrivate: xcb_atom_t = 0;
-  atomTextPlain: xcb_atom_t = 0;
-  atomTextPlainUtf8: xcb_atom_t = 0;
+  atomWMProtocols: UInt32 = 0;
+  atomWMDeleteWindow: UInt32 = 0;
+  atomWMTakeFocus: UInt32 = 0;
+  atomWMName: UInt32 = 0;
+  atomWMNormalHints: UInt32 = 0;
+  atomNetWmPid: UInt32 = 0;
+  atomClipboard: UInt32 = 0;
+  atomUTF8String: UInt32 = 0;
+  atomTargets: UInt32 = 0;
+  atomGnomeCopiedFiles: UInt32 = 0;
+  atomUriList: UInt32 = 0;
+  atomFtSelection: UInt32 = 0;
+  atomMotifWmHints: UInt32 = 0;
+  atomNetWmName: UInt32 = 0;
+  atomNetWmIconName: UInt32 = 0;
+  atomNetWmState: UInt32 = 0;
+  atomNetWmStateSkipTaskbar: UInt32 = 0;
+  atomNetWmStateSkipPager: UInt32 = 0;
+  atomNetWmWindowType: UInt32 = 0;
+  atomNetWmWindowTypeNormal: UInt32 = 0;
+  atomNetWmWindowTypeDialog: UInt32 = 0;
+  atomNetWmWindowTypePopupMenu: UInt32 = 0;
+  atomNetWmWindowTypeDropdownMenu: UInt32 = 0;
+  atomNetWmWindowTypeTooltip: UInt32 = 0;
+  atomNetWmWindowTypeUtility: UInt32 = 0;
+  atomNetWmWindowTypeDock: UInt32 = 0;
+  atomNetWmWindowTypeDesktop: UInt32 = 0;
+  atomNetWmStrut: UInt32 = 0;
+  atomNetWmStrutPartial: UInt32 = 0;
+  atomNetWmWindowOpacity: UInt32 = 0;
+  atomBlurRegionNet: UInt32 = 0;
+  atomBlurRegionKde: UInt32 = 0;
+  atomWMTransientFor: UInt32 = 0;
+  atomNetActiveWindow: UInt32 = 0;
+  atomNetWmStateModal: UInt32 = 0;
+  atomNetWmStateAbove: UInt32 = 0;
+  atomNetWmMoveresize: UInt32 = 0;
+  atomNetWmExtendedClientArea: UInt32 = 0;
+  atomNetWmStateExtendedClientArea: UInt32 = 0;
+  atomNetWmWindowControlsInset: UInt32 = 0;
+  atomSamarindaTheme: UInt32 = 0;
+  atomSamarindaThemeDark: UInt32 = 0;
+  atomNetWmTheme: UInt32 = 0;
+  atomXdndAware: UInt32 = 0;
+  atomXdndEnter: UInt32 = 0;
+  atomXdndPosition: UInt32 = 0;
+  atomXdndStatus: UInt32 = 0;
+  atomXdndLeave: UInt32 = 0;
+  atomXdndDrop: UInt32 = 0;
+  atomXdndFinished: UInt32 = 0;
+  atomXdndSelection: UInt32 = 0;
+  atomXdndTypeList: UInt32 = 0;
+  atomXdndActionCopy: UInt32 = 0;
+  atomXdndActionMove: UInt32 = 0;
+  atomXdndActionLink: UInt32 = 0;
+  atomXdndActionAsk: UInt32 = 0;
+  atomXdndActionPrivate: UInt32 = 0;
+  atomTextPlain: UInt32 = 0;
+  atomTextPlainUtf8: UInt32 = 0;
 
   gXdndSrcActive: Boolean = False;
-  gXdndSrcWindow: xcb_window_t = 0;
+  gXdndSrcWindow: UInt32 = 0;
   gXdndSrcUris: string = '';
   gXdndSrcText: string = '';
   gXdndSrcAllowedActions: Int32 = $07;
-  gXdndSrcTargetWin: xcb_window_t = 0;
+  gXdndSrcTargetWin: UInt32 = 0;
   gXdndSrcAccepted: Boolean = False;
   gXdndSrcAcceptedAction: Int32 = FT_DROP_ACTION_NONE;
   gXdndSrcFinished: Boolean = False;
@@ -394,107 +384,151 @@ var
   GHintLastMouseY: Int32 = -1;
   GHintVisible: Boolean = False;
 
-function InternAtom(const AName: string): xcb_atom_t;
-var
-  cookie: xcb_intern_atom_cookie_t;
-  reply: Pxcb_intern_atom_reply_t;
-begin
-  cookie := xcb_intern_atom(GConnection, 0, Length(AName), PChar(AName));
-  reply := xcb_intern_atom_reply(GConnection, cookie, nil);
-  if Assigned(reply) then
-  begin
-    Result := reply^.atom;
-    c_free(reply);
-  end
-  else
-    Result := 0;
-end;
-
 procedure InitAtoms();
+var
+  Res: TX11UInt32Array;
 begin
-  atomWMProtocols := InternAtom('WM_PROTOCOLS');
-  atomWMDeleteWindow := InternAtom('WM_DELETE_WINDOW');
-  atomWMTakeFocus := InternAtom('WM_TAKE_FOCUS');
-  atomWMName := InternAtom('WM_NAME');
-  atomWMNormalHints := InternAtom('WM_NORMAL_HINTS');
-  if atomWMNormalHints = 0 then
-    atomWMNormalHints := XCB_ATOM_WM_NORMAL_HINTS;
-  atomClipboard := InternAtom('CLIPBOARD');
-  atomUTF8String := InternAtom('UTF8_STRING');
-  atomTargets := InternAtom('TARGETS');
-  atomGnomeCopiedFiles := InternAtom('x-special/gnome-copied-files');
-  atomUriList := InternAtom('text/uri-list');
-  atomFtSelection := InternAtom('FT_SELECTION');
-  atomMotifWmHints := InternAtom('_MOTIF_WM_HINTS');
-  atomNetWmName := InternAtom('_NET_WM_NAME');
-  atomNetWmIconName := InternAtom('_NET_WM_ICON_NAME');
-  atomNetWmState := InternAtom('_NET_WM_STATE');
-  atomNetWmStateSkipTaskbar := InternAtom('_NET_WM_STATE_SKIP_TASKBAR');
-  atomNetWmStateSkipPager := InternAtom('_NET_WM_STATE_SKIP_PAGER');
-  atomNetWmStateModal := InternAtom('_NET_WM_STATE_MODAL');
-  atomNetWmStateAbove := InternAtom('_NET_WM_STATE_ABOVE');
-  atomNetActiveWindow := InternAtom('_NET_ACTIVE_WINDOW');
-  atomWMTransientFor := InternAtom('WM_TRANSIENT_FOR');
-  if atomWMTransientFor = 0 then
-    atomWMTransientFor := XCB_ATOM_WM_TRANSIENT_FOR;
-  atomNetWmWindowType := InternAtom('_NET_WM_WINDOW_TYPE');
-  atomNetWmWindowTypeNormal := InternAtom('_NET_WM_WINDOW_TYPE_NORMAL');
-  atomNetWmWindowTypeDialog := InternAtom('_NET_WM_WINDOW_TYPE_DIALOG');
-  atomNetWmWindowTypePopupMenu := InternAtom('_NET_WM_WINDOW_TYPE_POPUP_MENU');
-  atomNetWmWindowTypeDropdownMenu := InternAtom('_NET_WM_WINDOW_TYPE_DROPDOWN_MENU');
-  atomNetWmWindowTypeTooltip := InternAtom('_NET_WM_WINDOW_TYPE_TOOLTIP');
-  atomNetWmWindowTypeUtility := InternAtom('_NET_WM_WINDOW_TYPE_UTILITY');
-  atomNetWmWindowTypeDock := InternAtom('_NET_WM_WINDOW_TYPE_DOCK');
-  atomNetWmWindowTypeDesktop := InternAtom('_NET_WM_WINDOW_TYPE_DESKTOP');
-  atomNetWmStrut := InternAtom('_NET_WM_STRUT');
-  atomNetWmStrutPartial := InternAtom('_NET_WM_STRUT_PARTIAL');
-  atomNetWmWindowOpacity := InternAtom('_NET_WM_WINDOW_OPACITY');
-  atomBlurRegionNet := InternAtom('_NET_WM_BLUR_BEHIND_REGION');
-  atomBlurRegionKde := InternAtom('_KDE_NET_WM_BLUR_BEHIND_REGION');
-  atomNetWmMoveresize := InternAtom('_NET_WM_MOVERESIZE');
-  atomNetWmExtendedClientArea := InternAtom('_NET_WM_EXTENDED_CLIENT_AREA');
-  atomNetWmStateExtendedClientArea := InternAtom('_NET_WM_STATE_EXTENDED_CLIENT_AREA');
-  atomNetWmWindowControlsInset := InternAtom('_NET_WM_WINDOW_CONTROLS_INSET');
-  atomNetWmPid := InternAtom('_NET_WM_PID');
-  atomSamarindaTheme := InternAtom('_SAMARINDA_THEME');
-  atomSamarindaThemeDark := InternAtom('_SAMARINDA_THEME_DARK');
-  atomNetWmTheme := InternAtom('_NET_WM_THEME');
-  atomXdndAware := InternAtom('XdndAware');
-  atomXdndEnter := InternAtom('XdndEnter');
-  atomXdndPosition := InternAtom('XdndPosition');
-  atomXdndStatus := InternAtom('XdndStatus');
-  atomXdndLeave := InternAtom('XdndLeave');
-  atomXdndDrop := InternAtom('XdndDrop');
-  atomXdndFinished := InternAtom('XdndFinished');
-  atomXdndSelection := InternAtom('XdndSelection');
-  atomXdndTypeList := InternAtom('XdndTypeList');
-  atomXdndActionCopy := InternAtom('XdndActionCopy');
-  atomXdndActionMove := InternAtom('XdndActionMove');
-  atomXdndActionLink := InternAtom('XdndActionLink');
-  atomXdndActionAsk := InternAtom('XdndActionAsk');
-  atomXdndActionPrivate := InternAtom('XdndActionPrivate');
-  atomTextPlain := InternAtom('text/plain');
-  atomTextPlainUtf8 := InternAtom('text/plain;charset=utf-8');
+  if (GConnection = nil) or (not GConnection.Connected) then Exit;
+  Res := X11InternAtomsBatch(GConnection, [
+    'WM_PROTOCOLS',
+    'WM_DELETE_WINDOW',
+    'WM_TAKE_FOCUS',
+    'WM_NAME',
+    'WM_NORMAL_HINTS',
+    'CLIPBOARD',
+    'UTF8_STRING',
+    'TARGETS',
+    'x-special/gnome-copied-files',
+    'text/uri-list',
+    'FT_SELECTION',
+    '_MOTIF_WM_HINTS',
+    '_NET_WM_NAME',
+    '_NET_WM_ICON_NAME',
+    '_NET_WM_STATE',
+    '_NET_WM_STATE_SKIP_TASKBAR',
+    '_NET_WM_STATE_SKIP_PAGER',
+    '_NET_WM_STATE_MODAL',
+    '_NET_WM_STATE_ABOVE',
+    '_NET_ACTIVE_WINDOW',
+    'WM_TRANSIENT_FOR',
+    '_NET_WM_WINDOW_TYPE',
+    '_NET_WM_WINDOW_TYPE_NORMAL',
+    '_NET_WM_WINDOW_TYPE_DIALOG',
+    '_NET_WM_WINDOW_TYPE_POPUP_MENU',
+    '_NET_WM_WINDOW_TYPE_DROPDOWN_MENU',
+    '_NET_WM_WINDOW_TYPE_TOOLTIP',
+    '_NET_WM_WINDOW_TYPE_UTILITY',
+    '_NET_WM_WINDOW_TYPE_DOCK',
+    '_NET_WM_WINDOW_TYPE_DESKTOP',
+    '_NET_WM_STRUT',
+    '_NET_WM_STRUT_PARTIAL',
+    '_NET_WM_WINDOW_OPACITY',
+    '_NET_WM_BLUR_BEHIND_REGION',
+    '_KDE_NET_WM_BLUR_BEHIND_REGION',
+    '_NET_WM_MOVERESIZE',
+    '_NET_WM_EXTENDED_CLIENT_AREA',
+    '_NET_WM_STATE_EXTENDED_CLIENT_AREA',
+    '_NET_WM_WINDOW_CONTROLS_INSET',
+    '_NET_WM_PID',
+    '_SAMARINDA_THEME',
+    '_SAMARINDA_THEME_DARK',
+    '_NET_WM_THEME',
+    'XdndAware',
+    'XdndEnter',
+    'XdndPosition',
+    'XdndStatus',
+    'XdndLeave',
+    'XdndDrop',
+    'XdndFinished',
+    'XdndSelection',
+    'XdndTypeList',
+    'XdndActionCopy',
+    'XdndActionMove',
+    'XdndActionLink',
+    'XdndActionAsk',
+    'XdndActionPrivate',
+    'text/plain',
+    'text/plain;charset=utf-8'
+  ]);
+  if Length(Res) < 59 then Exit;
+
+  atomWMProtocols                  := Res[0];
+  atomWMDeleteWindow               := Res[1];
+  atomWMTakeFocus                  := Res[2];
+  atomWMName                       := Res[3];
+  atomWMNormalHints                := Res[4];
+  if atomWMNormalHints = 0 then atomWMNormalHints := X11_ATOM_WM_NORMAL_HINTS;
+  atomClipboard                    := Res[5];
+  atomUTF8String                   := Res[6];
+  atomTargets                      := Res[7];
+  atomGnomeCopiedFiles             := Res[8];
+  atomUriList                      := Res[9];
+  atomFtSelection                  := Res[10];
+  atomMotifWmHints                 := Res[11];
+  atomNetWmName                    := Res[12];
+  atomNetWmIconName                := Res[13];
+  atomNetWmState                   := Res[14];
+  atomNetWmStateSkipTaskbar        := Res[15];
+  atomNetWmStateSkipPager          := Res[16];
+  atomNetWmStateModal              := Res[17];
+  atomNetWmStateAbove              := Res[18];
+  atomNetActiveWindow              := Res[19];
+  atomWMTransientFor               := Res[20];
+  if atomWMTransientFor = 0 then atomWMTransientFor := X11_ATOM_WM_TRANSIENT_FOR;
+  atomNetWmWindowType              := Res[21];
+  atomNetWmWindowTypeNormal        := Res[22];
+  atomNetWmWindowTypeDialog        := Res[23];
+  atomNetWmWindowTypePopupMenu     := Res[24];
+  atomNetWmWindowTypeDropdownMenu  := Res[25];
+  atomNetWmWindowTypeTooltip       := Res[26];
+  atomNetWmWindowTypeUtility       := Res[27];
+  atomNetWmWindowTypeDock          := Res[28];
+  atomNetWmWindowTypeDesktop       := Res[29];
+  atomNetWmStrut                   := Res[30];
+  atomNetWmStrutPartial            := Res[31];
+  atomNetWmWindowOpacity           := Res[32];
+  atomBlurRegionNet                := Res[33];
+  atomBlurRegionKde                := Res[34];
+  atomNetWmMoveresize              := Res[35];
+  atomNetWmExtendedClientArea      := Res[36];
+  atomNetWmStateExtendedClientArea := Res[37];
+  atomNetWmWindowControlsInset     := Res[38];
+  atomNetWmPid                     := Res[39];
+  atomSamarindaTheme               := Res[40];
+  atomSamarindaThemeDark           := Res[41];
+  atomNetWmTheme                   := Res[42];
+  atomXdndAware                    := Res[43];
+  atomXdndEnter                    := Res[44];
+  atomXdndPosition                 := Res[45];
+  atomXdndStatus                   := Res[46];
+  atomXdndLeave                    := Res[47];
+  atomXdndDrop                     := Res[48];
+  atomXdndFinished                 := Res[49];
+  atomXdndSelection                := Res[50];
+  atomXdndTypeList                 := Res[51];
+  atomXdndActionCopy               := Res[52];
+  atomXdndActionMove               := Res[53];
+  atomXdndActionLink               := Res[54];
+  atomXdndActionAsk                := Res[55];
+  atomXdndActionPrivate            := Res[56];
+  atomTextPlain                    := Res[57];
+  atomTextPlainUtf8                := Res[58];
 end;
 
-procedure FtSyncThemeFromRoot(const AChangedAtom: xcb_atom_t = 0);
+procedure FtSyncThemeFromRoot(const AChangedAtom: UInt32 = 0);
 var
-  targetAtom: xcb_atom_t;
-  cookie: xcb_get_property_cookie_t;
-  reply: Pxcb_get_property_reply_t;
-  len: Int32;
-  valPtr: Pointer;
+  targetAtom: UInt32;
+  prop: TX11PropertyData;
   valStr: string;
   darkVal: UInt32;
   resolvedDark, found: Boolean;
 begin
-  if (GConnection = nil) or (GScreen = nil) or (GScreen^.root = 0) then Exit;
+  if (GConnection = nil) or (not GHasScreen) or (GScreenRoot = 0) then Exit;
   if FtThemeIsExplicitDarkMode() then Exit;
 
   found := False;
   resolvedDark := False;
 
-  // 1. Check string atom (_SAMARINDA_THEME or _NET_WM_THEME)
   if (AChangedAtom = 0) or (AChangedAtom = atomSamarindaTheme) or (AChangedAtom = atomNetWmTheme) then
   begin
     targetAtom := AChangedAtom;
@@ -502,57 +536,33 @@ begin
     if (targetAtom = 0) and (atomNetWmTheme <> 0) then targetAtom := atomNetWmTheme;
     if targetAtom <> 0 then
     begin
-      cookie := xcb_get_property(GConnection, 0, GScreen^.root, targetAtom, XCB_ATOM_STRING, 0, 32);
-      reply := xcb_get_property_reply(GConnection, cookie, nil);
-      if Assigned(reply) then
+      valStr := LowerCase(Trim(X11GetPropertyString(GConnection, GScreenRoot, targetAtom, X11_ATOM_STRING)));
+      if valStr <> '' then
       begin
-        try
-          len := xcb_get_property_value_length(reply);
-          if len > 0 then
-          begin
-            valPtr := xcb_get_property_value(reply);
-            SetLength(valStr, len);
-            Move(PByte(valPtr)^, PByte(PChar(valStr))^, len);
-            valStr := LowerCase(Trim(valStr));
-            if Pos('dark', valStr) >= 0 then
-            begin
-              resolvedDark := True;
-              found := True;
-            end
-            else if Pos('light', valStr) >= 0 then
-            begin
-              resolvedDark := False;
-              found := True;
-            end;
-          end;
-        finally
-          c_free(reply);
+        if Pos('dark', valStr) >= 0 then
+        begin
+          resolvedDark := True;
+          found := True;
+        end
+        else if Pos('light', valStr) >= 0 then
+        begin
+          resolvedDark := False;
+          found := True;
         end;
       end;
     end;
   end;
 
-  // 2. Check cardinal atom (_SAMARINDA_THEME_DARK)
   if not found and ((AChangedAtom = 0) or (AChangedAtom = atomSamarindaThemeDark)) then
   begin
     if atomSamarindaThemeDark <> 0 then
     begin
-      cookie := xcb_get_property(GConnection, 0, GScreen^.root, atomSamarindaThemeDark, XCB_ATOM_CARDINAL, 0, 1);
-      reply := xcb_get_property_reply(GConnection, cookie, nil);
-      if Assigned(reply) then
+      if X11GetPropertySync(GConnection, GScreenRoot, atomSamarindaThemeDark, X11_ATOM_CARDINAL, prop, False) and
+         (Length(prop.Data) >= 4) then
       begin
-        try
-          len := xcb_get_property_value_length(reply);
-          if len >= SizeOf(UInt32) then
-          begin
-            valPtr := xcb_get_property_value(reply);
-            darkVal := PCardinal(valPtr)^;
-            resolvedDark := (darkVal <> 0);
-            found := True;
-          end;
-        finally
-          c_free(reply);
-        end;
+        darkVal := ReadU32LE(prop.Data, 0);
+        resolvedDark := (darkVal <> 0);
+        found := True;
       end;
     end;
   end;
@@ -561,94 +571,48 @@ begin
     FtSetDarkModeInternal(resolvedDark);
 end;
 
-function FindVisual(screen: Pxcb_screen_t; targetDepth: Int32): xcb_visualid_t;
-var
-  depth_iter: xcb_depth_iterator_t;
-  vis_iter: xcb_visualtype_iterator_t;
-begin
-  Result := 0;
-  if screen = nil then Exit;
-  depth_iter := xcb_screen_allowed_depths_iterator(screen);
-  while depth_iter.rem > 0 do
-  begin
-    if depth_iter.data^.depth = targetDepth then
-    begin
-      vis_iter := xcb_depth_visuals_iterator(depth_iter.data);
-      while vis_iter.rem > 0 do
-      begin
-        // TrueColor = 4
-        if (vis_iter.data^._class = 4) or (targetDepth = 32) then
-          Exit(vis_iter.data^.visual_id);
-        xcb_visualtype_next(@vis_iter);
-      end;
-    end;
-    xcb_depth_next(@depth_iter);
-  end;
-end;
-
 procedure FtBackendInit();
-var
-  screenIdx: cint;
-  setup: Pxcb_setup_t;
-  iter: xcb_screen_iterator_t;
-  rootMask: UInt32;
 begin
-  screenIdx := 0;
   if Assigned(GConnection) then
   begin
     GRunning := True;
     Exit;
   end;
 
-  GConnection := xcb_connect(nil, @screenIdx);
-  if (GConnection = nil) or (xcb_connection_has_error(GConnection) > 0) then
-    raise Exception.Create('Floria Toolkit: Unable to connect to XCB display.');
+  GConnection := TX11Connection.Create();
+  if not GConnection.Connect('') then
+  begin
+    GConnection := nil;
+    raise Exception.Create('Floria Toolkit: Unable to connect to X11 display.');
+  end;
 
   GDisplay := GConnection;
-  setup := xcb_get_setup(GConnection);
-  iter := xcb_setup_roots_iterator(setup);
-  while (screenIdx > 0) and (iter.rem > 0) do
+  GHasScreen := Length(GConnection.Setup.Screens) > 0;
+  if GHasScreen then
   begin
-    xcb_screen_next(@iter);
-    Dec(screenIdx);
+    GScreen := GConnection.DefaultScreen;
+    GScreenRoot := GScreen.Root;
   end;
-  GScreen := iter.data;
 
   InitAtoms();
+  GShapeInfo := X11QueryShapeExtension(GConnection);
+  GShmInfo := X11QueryShmExtension(GConnection);
+  GRenderInfo := X11QueryRenderExtension(GConnection);
 
-  if Assigned(GConnection) and Assigned(GScreen) and (GScreen^.root <> 0) then
+  if GHasScreen and (GScreenRoot <> 0) then
   begin
-    rootMask := XCB_EVENT_MASK_PROPERTY_CHANGE;
-    xcb_change_window_attributes(GConnection, GScreen^.root, XCB_CW_EVENT_MASK, @rootMask);
+    X11ChangeWindowAttributes(GConnection, GScreenRoot, X11_CW_EVENT_MASK, [X11_EVENT_MASK_PROPERTY_CHANGE]);
     FtSyncThemeFromRoot();
   end;
 
-  GKeySymbols := xcb_key_symbols_alloc(GConnection);
-  if xcb_cursor_context_new(GConnection, GScreen, @GCursorContext) >= 0 then
-  begin
-    GCursorIBeam := xcb_cursor_load_cursor(GCursorContext, PChar('xterm'));
-
-    GCursorSizeH := xcb_cursor_load_cursor(GCursorContext, PChar('col-resize'));
-    if GCursorSizeH = 0 then
-      GCursorSizeH := xcb_cursor_load_cursor(GCursorContext, PChar('ew-resize'));
-    if GCursorSizeH = 0 then
-      GCursorSizeH := xcb_cursor_load_cursor(GCursorContext, PChar('sb_h_double_arrow'));
-
-    GCursorSizeV := xcb_cursor_load_cursor(GCursorContext, PChar('row-resize'));
-    if GCursorSizeV = 0 then
-      GCursorSizeV := xcb_cursor_load_cursor(GCursorContext, PChar('ns-resize'));
-    if GCursorSizeV = 0 then
-      GCursorSizeV := xcb_cursor_load_cursor(GCursorContext, PChar('sb_v_double_arrow'));
-
-    GCursorHand := xcb_cursor_load_cursor(GCursorContext, PChar('pointer'));
-    if GCursorHand = 0 then
-      GCursorHand := xcb_cursor_load_cursor(GCursorContext, PChar('hand2'));
-
-    GCursorCrosshair := xcb_cursor_load_cursor(GCursorContext, PChar('crosshair'));
-    GCursorMove := xcb_cursor_load_cursor(GCursorContext, PChar('fleur'));
-    if GCursorMove = 0 then
-      GCursorMove := xcb_cursor_load_cursor(GCursorContext, PChar('move'));
-  end;
+  GKeySymbols := TX11KeySymbols.Create(GConnection);
+  GCursorContext := TX11CursorContext.Create(GConnection, GRenderInfo);
+  GCursorIBeam := GCursorContext.LoadCursorAny(['xterm']);
+  GCursorSizeH := GCursorContext.LoadCursorAny(['col-resize', 'ew-resize', 'sb_h_double_arrow']);
+  GCursorSizeV := GCursorContext.LoadCursorAny(['row-resize', 'ns-resize', 'sb_v_double_arrow']);
+  GCursorHand := GCursorContext.LoadCursorAny(['pointer', 'hand2']);
+  GCursorCrosshair := GCursorContext.LoadCursorAny(['crosshair']);
+  GCursorMove := GCursorContext.LoadCursorAny(['fleur', 'move']);
 
   GRunning := True;
 end;
@@ -805,7 +769,7 @@ begin
     Result := -1;          // nothing scheduled: block until input
 end;
 
-function FindWindowByHandle(AWindow: xcb_window_t): TFtX11Window;
+function FindWindowByHandle(AWindow: UInt32): TFtX11Window;
 var
   i: Int32;
   w: TFtCustomWindow;
@@ -837,16 +801,16 @@ end;
 
 function FtGetScreenWidth(): Int32;
 begin
-  if Assigned(GScreen) then
-    Result := GScreen^.width_in_pixels
+  if GHasScreen then
+    Result := GScreen.WidthInPixels
   else
     Result := 1920;
 end;
 
 function FtGetScreenHeight(): Int32;
 begin
-  if Assigned(GScreen) then
-    Result := GScreen^.height_in_pixels
+  if GHasScreen then
+    Result := GScreen.HeightInPixels
   else
     Result := 1080;
 end;
@@ -861,14 +825,14 @@ begin
     xwin := TFtX11Window(AWindow);
     if (xwin.FWindow <> 0) and Assigned(xwin.FConnection) then
     begin
-      mask := XCB_EVENT_MASK_BUTTON_PRESS or
-              XCB_EVENT_MASK_BUTTON_RELEASE or
-              XCB_EVENT_MASK_POINTER_MOTION;
-      xcb_grab_pointer(xwin.FConnection, 1, xwin.FWindow, mask,
-                       XCB_GRAB_MODE_ASYNC, XCB_GRAB_MODE_ASYNC, 0, 0, XCB_CURRENT_TIME);
-      xcb_grab_keyboard(xwin.FConnection, 1, xwin.FWindow, XCB_CURRENT_TIME,
-                        XCB_GRAB_MODE_ASYNC, XCB_GRAB_MODE_ASYNC);
-      xcb_flush(xwin.FConnection);
+      mask := X11_EVENT_MASK_BUTTON_PRESS or
+              X11_EVENT_MASK_BUTTON_RELEASE or
+              X11_EVENT_MASK_POINTER_MOTION;
+      X11GrabPointerSync(xwin.FConnection, xwin.FWindow, True, mask,
+        X11_GRAB_MODE_ASYNC, X11_GRAB_MODE_ASYNC, 0, 0, X11_CURRENT_TIME);
+      X11GrabKeyboardSync(xwin.FConnection, xwin.FWindow, True, X11_CURRENT_TIME,
+        X11_GRAB_MODE_ASYNC, X11_GRAB_MODE_ASYNC);
+      xwin.FConnection.Flush();
     end;
   end;
 end;
@@ -882,9 +846,9 @@ begin
     xwin := TFtX11Window(AWindow);
     if Assigned(xwin.FConnection) then
     begin
-      xcb_ungrab_pointer(xwin.FConnection, XCB_CURRENT_TIME);
-      xcb_ungrab_keyboard(xwin.FConnection, XCB_CURRENT_TIME);
-      xcb_flush(xwin.FConnection);
+      X11UngrabPointer(xwin.FConnection, X11_CURRENT_TIME);
+      X11UngrabKeyboard(xwin.FConnection, X11_CURRENT_TIME);
+      xwin.FConnection.Flush();
     end;
   end;
 end;
@@ -965,90 +929,72 @@ end;
 
 procedure FtBackendProcessEvents();
 var
-  ev: Pxcb_generic_event_t;
+  rawEv: TX11Bytes;
+  ev: TX11Event;
   evType: Byte;
   win: TFtX11Window;
-  winId: xcb_window_t;
+  winId: UInt32;
   i: Int32;
   nowMs: UInt64;
   shouldResize: Boolean;
   animator: TFtAnimator;
-  propEv: Pxcb_property_notify_event_t;
 begin
   while Assigned(GConnection) do
   begin
-    ev := xcb_poll_for_event(GConnection);
-    if ev = nil then Break;
+    if not GConnection.PollRawEvent(rawEv) then Break;
+    if Length(rawEv) < 32 then Continue;
 
-    if (Assigned(GEventFilter) and GEventFilter(ev)) or
-       (Assigned(GEventFilterMethod) and GEventFilterMethod(ev)) then
+    if (Assigned(GEventFilter) and GEventFilter(@rawEv[0])) or
+       (Assigned(GEventFilterMethod) and GEventFilterMethod(@rawEv[0])) then
+      Continue;
+
+    ev := X11DecodeEvent(GShmInfo, rawEv);
+    evType := ev.RawType;
+    if evType = X11_EV_MAPPING_NOTIFY then
     begin
-      c_free(ev);
+      if Assigned(GKeySymbols) then
+        GKeySymbols.RefreshOnMappingNotify(ev);
       Continue;
     end;
 
-    evType := ev^.response_type and $7F;
-    winId := 0;
-
-    case evType of
-      XCB_EXPOSE: winId := Pxcb_expose_event_t(ev)^.window;
-      XCB_CONFIGURE_NOTIFY: winId := Pxcb_configure_notify_event_t(ev)^.window;
-      XCB_MAP_NOTIFY: winId := Pxcb_map_notify_event_t(ev)^.window;
-      XCB_MOTION_NOTIFY: winId := Pxcb_motion_notify_event_t(ev)^.event;
-      XCB_ENTER_NOTIFY, XCB_LEAVE_NOTIFY: winId := Pxcb_enter_notify_event_t(ev)^.event;
-      XCB_BUTTON_PRESS, XCB_BUTTON_RELEASE: winId := Pxcb_button_press_event_t(ev)^.event;
-      XCB_KEY_PRESS, XCB_KEY_RELEASE: winId := Pxcb_key_press_event_t(ev)^.event;
-      XCB_SELECTION_CLEAR: winId := Pxcb_selection_clear_event_t(ev)^.owner;
-      XCB_SELECTION_REQUEST: winId := Pxcb_selection_request_event_t(ev)^.owner;
-      XCB_SELECTION_NOTIFY: winId := Pxcb_selection_notify_event_t(ev)^.requestor;
-      XCB_CLIENT_MESSAGE: winId := Pxcb_client_message_event_t(ev)^.window;
-      XCB_DESTROY_NOTIFY: winId := Pxcb_destroy_notify_event_t(ev)^.window;
-      XCB_PROPERTY_NOTIFY: winId := Pxcb_property_notify_event_t(ev)^.window;
-    end;
-
+    winId := ev.Window;
     win := FindWindowByHandle(winId);
+    if (win = nil) and (evType = 35) and (Length(rawEv) >= 20) then
+      win := FindWindowByHandle(ReadU32LE(rawEv, 16));
 
-    if (evType = XCB_PROPERTY_NOTIFY) and Assigned(GScreen) and (winId = GScreen^.root) then
+    if (evType = X11_EV_PROPERTY_NOTIFY) and GHasScreen and (winId = GScreenRoot) then
     begin
-      propEv := Pxcb_property_notify_event_t(ev);
-      if (propEv^.atom = atomSamarindaTheme) or
-         (propEv^.atom = atomSamarindaThemeDark) or
-         (propEv^.atom = atomNetWmTheme) then
-      begin
-        FtSyncThemeFromRoot(propEv^.atom);
-      end;
-      c_free(ev);
+      if (ev.Atom = atomSamarindaTheme) or
+         (ev.Atom = atomSamarindaThemeDark) or
+         (ev.Atom = atomNetWmTheme) then
+        FtSyncThemeFromRoot(ev.Atom);
       Continue;
     end;
 
-    { Modal input blocking: when a modal window is active, discard
-      mouse, keyboard, and motion events targeting other windows. }
+    { Modal input blocking }
     if Assigned(GModalWindow) and Assigned(win) and (win <> GModalWindow) then
     begin
-      if evType in [XCB_BUTTON_PRESS, XCB_BUTTON_RELEASE,
-                    XCB_KEY_PRESS, XCB_KEY_RELEASE,
-                    XCB_MOTION_NOTIFY,
-                    XCB_ENTER_NOTIFY, XCB_LEAVE_NOTIFY] then
+      if evType in [X11_EV_BUTTON_PRESS, X11_EV_BUTTON_RELEASE,
+                    X11_EV_KEY_PRESS, X11_EV_KEY_RELEASE,
+                    X11_EV_MOTION_NOTIFY,
+                    X11_EV_ENTER_NOTIFY, X11_EV_LEAVE_NOTIFY] then
       begin
-        if evType = XCB_BUTTON_PRESS then
+        if evType = X11_EV_BUTTON_PRESS then
           GModalWindow.BringToFront();
-        c_free(ev);
         Continue;
       end;
     end;
 
     if Assigned(win) then
-      win.HandleGenericEvent(ev)
+      win.HandleRawEvent(rawEv)
     else
     begin
-      if (evType = XCB_SELECTION_REQUEST) or (evType = XCB_SELECTION_CLEAR) then
+      if (evType = X11_EV_SELECTION_REQUEST) or (evType = X11_EV_SELECTION_CLEAR) then
       begin
         if Assigned(GActiveWindow) and (GActiveWindow is TFtX11Window) then
-          TFtX11Window(GActiveWindow).HandleGenericEvent(ev);
+          TFtX11Window(GActiveWindow).HandleRawEvent(rawEv);
       end;
     end;
-
-    c_free(ev);
   end;
 
   if Assigned(GWindows) then
@@ -1155,7 +1101,7 @@ begin
     //
     // Checking the connection is the only way to distinguish "nothing to do right
     // now" from "nothing will ever happen again".
-    if Assigned(GConnection) and (xcb_connection_has_error(GConnection) <> 0) then
+    if Assigned(GConnection) and (not GConnection.Connected) then
     begin
       GRunning := False;
       Break;
@@ -1240,8 +1186,8 @@ begin
 
     if Assigned(GConnection) then
     begin
-      xcb_flush(GConnection);
-      pfd.fd := xcb_get_file_descriptor(GConnection);
+      GConnection.Flush();
+      pfd.fd := GConnection.Fd;
       pfd.events := 1; // POLLIN
       pfd.revents := 0;
       libc_poll(@pfd, 1, waitMs);
@@ -1262,105 +1208,64 @@ begin
     GHintWindow := nil;
 
   if Assigned(GCursorContext) then
-  begin
-    xcb_cursor_context_free(GCursorContext);
     GCursorContext := nil;
-  end;
   if Assigned(GKeySymbols) then
-  begin
-    xcb_key_symbols_free(GKeySymbols);
     GKeySymbols := nil;
-  end;
   if Assigned(GConnection) then
   begin
-    xcb_disconnect(GConnection);
+    GConnection.Disconnect();
     GConnection := nil;
     GDisplay := nil;
+    GHasScreen := False;
+    GScreenRoot := 0;
   end;
 end;
 
-procedure FtXcbPutImage(c: Pxcb_connection_t; wid: xcb_window_t; gc: xcb_gcontext_t;
+procedure FtX11PutImage(c: TX11Connection; wid, gc: UInt32;
                         depth: Byte; buffer: Pointer; bufWidth, bufHeight: Int32;
                         rx, ry, rw, rh: Int32; var scratchBuf: Pointer; var scratchSize: UInt32);
 var
-  maxBytes, rowsPerChunk: UInt32;
-  curY, remH, chunkH: Int32;
-  chunkData: PByte;
   row: Int32;
   needed: UInt32;
 begin
-  if (rw <= 0) or (rh <= 0) or (buffer = nil) then Exit;
+  if (rw <= 0) or (rh <= 0) or (buffer = nil) or (c = nil) then Exit;
 
-  maxBytes := xcb_get_maximum_request_length(c) * 4;
-  if maxBytes > 32 then
-    Dec(maxBytes, 32)
-  else
-    maxBytes := 65535 * 4 - 32;
+  if (rw = bufWidth) and (rx = 0) and (ry = 0) and (rh = bufHeight) then
+  begin
+    X11PutImageZPixmap(c, wid, gc, depth, rw, rh, 0, 0, buffer);
+    Exit;
+  end;
 
   if (rw = bufWidth) and (rx = 0) then
   begin
-    rowsPerChunk := maxBytes div UInt32(rw * 4);
-    if rowsPerChunk < 1 then rowsPerChunk := 1;
-
-    curY := ry;
-    remH := rh;
-    while remH > 0 do
-    begin
-      chunkH := remH;
-      if UInt32(chunkH) > rowsPerChunk then
-        chunkH := rowsPerChunk;
-      chunkData := PByte(buffer) + ((curY * bufWidth + rx) * 4);
-      xcb_put_image(c, XCB_IMAGE_FORMAT_Z_PIXMAP, wid, gc, UInt16(rw), UInt16(chunkH),
-                    Int16(rx), Int16(curY), 0, depth,
-                    UInt32(chunkH * rw * 4), chunkData);
-      Inc(curY, chunkH);
-      Dec(remH, chunkH);
-    end;
-  end
-  else
-  begin
-    rowsPerChunk := maxBytes div UInt32(rw * 4);
-    if rowsPerChunk < 1 then rowsPerChunk := 1;
-
-    curY := ry;
-    remH := rh;
-    while remH > 0 do
-    begin
-      chunkH := remH;
-      if UInt32(chunkH) > rowsPerChunk then
-        chunkH := rowsPerChunk;
-
-      needed := UInt32(chunkH * rw * 4);
-      if needed > scratchSize then
-      begin
-        scratchBuf := ReallocMem(scratchBuf, needed);
-        scratchSize := needed;
-      end;
-
-      for row := 0 to chunkH - 1 do
-      begin
-        Move((PByte(buffer) + (((curY + row) * bufWidth + rx) * 4))^,
-             (PByte(scratchBuf) + (row * rw * 4))^,
-             rw * 4);
-      end;
-
-      xcb_put_image(c, XCB_IMAGE_FORMAT_Z_PIXMAP, wid, gc, UInt16(rw), UInt16(chunkH),
-                    Int16(rx), Int16(curY), 0, depth,
-                    needed, PByte(scratchBuf));
-      Inc(curY, chunkH);
-      Dec(remH, chunkH);
-    end;
+    X11PutImageZPixmap(c, wid, gc, depth, rw, rh, Int16(rx), Int16(ry),
+      PByte(buffer) + Int64(ry * bufWidth * 4));
+    Exit;
   end;
+
+  needed := UInt32(rw * rh * 4);
+  if needed > scratchSize then
+  begin
+    scratchBuf := ReallocMem(scratchBuf, needed);
+    scratchSize := needed;
+  end;
+
+  for row := 0 to rh - 1 do
+    Move((PByte(buffer) + (((ry + row) * bufWidth + rx) * 4))^,
+         (PByte(scratchBuf) + (row * rw * 4))^,
+         rw * 4);
+
+  X11PutImageZPixmap(c, wid, gc, depth, rw, rh, Int16(rx), Int16(ry), scratchBuf);
 end;
 
 constructor TFtX11Window.Create(W, H: Int32; const ATitle: string);
 var
-  vis32: xcb_visualid_t;
-  mask: UInt32;
-  valList: xcb_create_window_value_list_t;
-  protocols: array[0..1] of xcb_atom_t;
-  wmHints: array[0..8] of UInt32;
-  pidVal: UInt32;
+  vis32, mask, evMask: UInt32;
+  vals5: array[0..4] of UInt32;
+  vals4: array[0..3] of UInt32;
+  protocols: array[0..1] of UInt32;
+  wmHints: TX11WMHints;
+  pidVal, rootWin: UInt32;
 begin
   inherited Create(W, H, ATitle);
   if (GConnection = nil) and (GetEnvironmentVariable('DISPLAY') <> '') then
@@ -1374,63 +1279,68 @@ begin
   FScratchBuffer := nil;
   FScratchBufferSize := 0;
 
-  if not Assigned(FConnection) or not Assigned(GScreen) then
+  if not Assigned(FConnection) or (not GHasScreen) then
     Exit;
 
-  vis32 := FindVisual(GScreen, 32);
+  rootWin := GScreenRoot;
+  vis32 := FConnection.FindVisualId(FConnection.DefaultScreenIndex, 32, X11_VISUAL_CLASS_TRUE_COLOR);
   if vis32 <> 0 then
   begin
     FVisual := vis32;
     FDepth := 32;
-    FColormap := xcb_generate_id(FConnection);
-    xcb_create_colormap(FConnection, XCB_COLORMAP_ALLOC_NONE, FColormap, GScreen^.root, FVisual);
+    FColormap := X11CreateColormap(FConnection, rootWin, FVisual, False);
   end
   else
   begin
-    FVisual := GScreen^.root_visual;
-    FDepth := GScreen^.root_depth;
+    FVisual := GScreen.RootVisual;
+    FDepth := GScreen.RootDepth;
     FColormap := 0;
   end;
 
-  FWindow := xcb_generate_id(FConnection);
+  evMask := X11_EVENT_MASK_EXPOSURE or
+            X11_EVENT_MASK_BUTTON_PRESS or
+            X11_EVENT_MASK_BUTTON_RELEASE or
+            X11_EVENT_MASK_POINTER_MOTION or
+            X11_EVENT_MASK_LEAVE_WINDOW or
+            X11_EVENT_MASK_STRUCTURE_NOTIFY or
+            X11_EVENT_MASK_KEY_PRESS or
+            X11_EVENT_MASK_KEY_RELEASE or
+            X11_EVENT_MASK_PROPERTY_CHANGE;
 
-  FillByte(valList, SizeOf(valList), 0);
-  valList.background_pixmap := 0; // None - disable X background clear to eliminate flicker
-  valList.border_pixel := 0;
-  valList.bit_gravity := XCB_GRAVITY_NORTH_WEST;
-  valList.event_mask := XCB_EVENT_MASK_EXPOSURE or
-                        XCB_EVENT_MASK_BUTTON_PRESS or
-                        XCB_EVENT_MASK_BUTTON_RELEASE or
-                        XCB_EVENT_MASK_POINTER_MOTION or
-                        XCB_EVENT_MASK_LEAVE_WINDOW or
-                        XCB_EVENT_MASK_STRUCTURE_NOTIFY or
-                        XCB_EVENT_MASK_KEY_PRESS or
-                        XCB_EVENT_MASK_KEY_RELEASE or
-                        XCB_EVENT_MASK_PROPERTY_CHANGE;
-
-  mask := XCB_CW_BACK_PIXMAP or XCB_CW_BORDER_PIXEL or XCB_CW_BIT_GRAVITY or XCB_CW_EVENT_MASK;
+  mask := X11_CW_BACK_PIXMAP or X11_CW_BORDER_PIXEL or X11_CW_BIT_GRAVITY or X11_CW_EVENT_MASK;
   if FDepth = 32 then
   begin
-    mask := mask or XCB_CW_COLORMAP;
-    valList.colormap := FColormap;
+    mask := mask or X11_CW_COLORMAP;
+    vals5[0] := 0; // back_pixmap = None
+    vals5[1] := 0; // border_pixel = 0
+    vals5[2] := X11_GRAVITY_NORTH_WEST;
+    vals5[3] := evMask;
+    vals5[4] := FColormap;
+    FWindow := X11CreateWindowFull(FConnection, FDepth, rootWin,
+      100, 100, UInt16(Width), UInt16(Height), 0,
+      X11_WINDOW_CLASS_INPUT_OUTPUT, FVisual, mask, vals5);
+  end
+  else
+  begin
+    vals4[0] := 0; // back_pixmap = None
+    vals4[1] := 0; // border_pixel = 0
+    vals4[2] := X11_GRAVITY_NORTH_WEST;
+    vals4[3] := evMask;
+    FWindow := X11CreateWindowFull(FConnection, FDepth, rootWin,
+      100, 100, UInt16(Width), UInt16(Height), 0,
+      X11_WINDOW_CLASS_INPUT_OUTPUT, FVisual, mask, vals4);
   end;
-
-  xcb_create_window_aux(FConnection, FDepth, FWindow, GScreen^.root,
-                        100, 100, Width, Height, 0,
-                        XCB_WINDOW_CLASS_INPUT_OUTPUT, FVisual, mask, @valList);
 
   SetTitle(ATitle);
   UpdateWmNormalHints();
   UpdateWmClass();
 
-  // Configure _NET_WM_PID so window managers and docks identify the owning process
   if atomNetWmPid <> 0 then
   begin
     pidVal := UInt32(libc_getpid());
-    xcb_change_property(FConnection, XCB_PROP_MODE_REPLACE, FWindow,
-                        atomNetWmPid, XCB_ATOM_CARDINAL, 32, 1, @pidVal);
+    X11ChangeProperty(FConnection, FWindow, atomNetWmPid, X11_ATOM_CARDINAL, 32, @pidVal, 1);
   end;
-  FCurrentCursor := High(xcb_cursor_t);
+  FCurrentCursor := $FFFFFFFF;
   FHasPendingResize := False;
   FPendingResizeW := 0;
   FPendingResizeH := 0;
@@ -1438,20 +1348,15 @@ begin
   FLastConfigureTime := 0;
   FLastResizeRenderTime := 0;
 
-  // Configure WM_PROTOCOLS for graceful window close and focus
   protocols[0] := atomWMDeleteWindow;
   protocols[1] := atomWMTakeFocus;
-  xcb_change_property(FConnection, XCB_PROP_MODE_REPLACE, FWindow,
-                      atomWMProtocols, XCB_ATOM_ATOM, 32, 2, @protocols[0]);
+  X11SetWMProtocolsList(FConnection, FWindow, atomWMProtocols, protocols);
 
-  // Configure WM_HINTS so window managers assign keyboard input focus
   FillByte(wmHints, SizeOf(wmHints), 0);
-  wmHints[0] := 1; // InputHint
-  wmHints[1] := 1; // input = True
-  xcb_change_property(FConnection, XCB_PROP_MODE_REPLACE, FWindow,
-                      XCB_ATOM_WM_HINTS, XCB_ATOM_WM_HINTS, 32, 9, @wmHints[0]);
+  wmHints.Flags := X11_ICCCM_WM_HINT_INPUT;
+  wmHints.Input := 1;
+  X11SetWMHints(FConnection, FWindow, wmHints);
 
-  // Advertise XDND v5 support on top-level window
   FXdndSourceWin := 0;
   FXdndVersion := 5;
   FXdndMimeList := '';
@@ -1468,42 +1373,35 @@ begin
   if atomXdndAware <> 0 then
   begin
     pidVal := 5;
-    xcb_change_property(FConnection, XCB_PROP_MODE_REPLACE, FWindow,
-                        atomXdndAware, XCB_ATOM_ATOM, 32, 1, @pidVal);
+    X11ChangeProperty(FConnection, FWindow, atomXdndAware, X11_ATOM_ATOM, 32, @pidVal, 1);
   end;
 
-  FGC := xcb_generate_id(FConnection);
-  xcb_create_gc(FConnection, FGC, FWindow, 0, nil);
-
-  xcb_flush(FConnection);
+  FGC := X11CreateGC(FConnection, FWindow);
+  FConnection.Flush();
 end;
 
 procedure TFtX11Window.SetTitle(const ATitle: string);
 var
-  p: PChar;
   len: Int32;
 begin
   inherited SetTitle(ATitle);
-  p := PChar(ATitle);
   len := Length(ATitle);
-
   if (len > 0) and (FWindow <> 0) and Assigned(FConnection) then
   begin
-    xcb_change_property(FConnection, XCB_PROP_MODE_REPLACE, FWindow, atomNetWmName, atomUTF8String, 8, len, p);
-    xcb_change_property(FConnection, XCB_PROP_MODE_REPLACE, FWindow, atomNetWmIconName, atomUTF8String, 8, len, p);
-    xcb_change_property(FConnection, XCB_PROP_MODE_REPLACE, FWindow, atomWMName, atomUTF8String, 8, len, p);
-    xcb_flush(FConnection);
+    X11SetWindowTitleUTF8(FConnection, FWindow, atomNetWmName, atomUTF8String, ATitle);
+    X11SetWindowTitleUTF8(FConnection, FWindow, atomNetWmIconName, atomUTF8String, ATitle);
+    X11SetWMName(FConnection, FWindow, atomUTF8String, ATitle);
+    FConnection.Flush();
   end;
 end;
 
 procedure TFtX11Window.UpdateWmClass();
 var
-  inst, cls, classBuf: string;
+  inst, cls: string;
 begin
   if (FWindow = 0) or (FConnection = nil) then Exit;
   inst := LowerCase(ChangeFileExt(ExtractFileName(ParamStr(0)), ''));
-  if inst = '' then
-    inst := 'floria';
+  if inst = '' then inst := 'floria';
 
   if FWindowClass <> '' then
     cls := FWindowClass
@@ -1514,9 +1412,7 @@ begin
       cls := UpCase(Copy(cls, 0, 1)) + Copy(cls, 1, Length(cls) - 1);
   end;
 
-  classBuf := inst + #0 + cls + #0;
-  xcb_change_property(FConnection, XCB_PROP_MODE_REPLACE, FWindow,
-                      XCB_ATOM_WM_CLASS, XCB_ATOM_STRING, 8, Length(classBuf), PChar(classBuf));
+  X11SetWMClass(FConnection, FWindow, inst, cls);
 end;
 
 procedure TFtX11Window.SetWindowClass(const AValue: string);
@@ -1524,38 +1420,32 @@ begin
   inherited SetWindowClass(AValue);
   UpdateWmClass();
   if Assigned(FConnection) then
-    xcb_flush(FConnection);
+    FConnection.Flush();
 end;
 
 procedure TFtX11Window.SetBorderless(ABorderless: Boolean);
 var
-  hints: TMWMHints;
-  val: xcb_change_window_attributes_value_list_t;
+  hints: TX11MWMHints;
 begin
   inherited SetBorderless(ABorderless);
   if (FWindow = 0) or (FConnection = nil) then Exit;
 
   FillByte(hints, SizeOf(hints), 0);
-  hints.flags := MWM_HINTS_DECORATIONS;
+  hints.Flags := X11_MWM_HINTS_DECORATIONS;
   if ABorderless then
-    hints.decorations := 0
+    hints.Decorations := 0
   else
-    hints.decorations := 1;
-
-  xcb_change_property(FConnection, XCB_PROP_MODE_REPLACE, FWindow, atomMotifWmHints, atomMotifWmHints, 32, 5, @hints);
+    hints.Decorations := 1;
+  X11SetMWMHints(FConnection, FWindow, atomMotifWmHints, hints);
 
   if FWindowType in [ftwtPopupMenu, ftwtDropdownMenu, ftwtTooltip] then
-  begin
-    FillByte(val, SizeOf(val), 0);
-    val.override_redirect := 1;
-    xcb_change_window_attributes_aux(FConnection, FWindow, XCB_CW_OVERRIDE_REDIRECT, @val);
-  end;
-  xcb_flush(FConnection);
+    X11ChangeWindowAttributes(FConnection, FWindow, X11_CW_OVERRIDE_REDIRECT, [1]);
+  FConnection.Flush();
 end;
 
 procedure TFtX11Window.UpdateNetWmState();
 var
-  stateAtoms: array[0..4] of xcb_atom_t;
+  stateAtoms: array[0..4] of UInt32;
   count: Int32;
 begin
   if (FWindow = 0) or (FConnection = nil) then Exit;
@@ -1593,11 +1483,11 @@ begin
   end;
 
   if count > 0 then
-    xcb_change_property(FConnection, XCB_PROP_MODE_REPLACE, FWindow, atomNetWmState, XCB_ATOM_ATOM, 32, count, @stateAtoms[0])
+    X11ChangeProperty(FConnection, FWindow, atomNetWmState, X11_ATOM_ATOM, 32, @stateAtoms[0], UInt32(count))
   else
-    xcb_delete_property(FConnection, FWindow, atomNetWmState);
+    X11DeleteProperty(FConnection, FWindow, atomNetWmState);
 
-  xcb_flush(FConnection);
+  FConnection.Flush();
 end;
 
 procedure TFtX11Window.SetSkipTaskbar(ASkip: Boolean);
@@ -1630,139 +1520,86 @@ begin
   begin
     if FExtendedClientArea then val := 1 else val := 0;
     if atomNetWmExtendedClientArea <> 0 then
-      xcb_change_property(FConnection, XCB_PROP_MODE_REPLACE, FWindow,
-                          atomNetWmExtendedClientArea, XCB_ATOM_CARDINAL, 32, 1, @val);
+      X11ChangeProperty(FConnection, FWindow, atomNetWmExtendedClientArea, X11_ATOM_CARDINAL, 32, @val, 1);
     UpdateNetWmState();
-    xcb_flush(FConnection);
+    FConnection.Flush();
   end;
 end;
 
 procedure TFtX11Window.QueryControlsInset();
 var
-  cookie: xcb_get_property_cookie_t;
-  reply: Pxcb_get_property_reply_t;
-  pVals: PCardinal;
+  prop: TX11PropertyData;
   newLeft, newRight, newTop, newBottom: Int32;
   changed: Boolean;
 begin
   if (FWindow = 0) or (FConnection = nil) or (atomNetWmWindowControlsInset = 0) then Exit;
 
-  cookie := xcb_get_property(FConnection, 0, FWindow, atomNetWmWindowControlsInset, XCB_ATOM_CARDINAL, 0, 4);
-  reply := xcb_get_property_reply(FConnection, cookie, nil);
-  if reply = nil then Exit;
+  if not X11GetPropertySync(FConnection, FWindow, atomNetWmWindowControlsInset, X11_ATOM_CARDINAL, prop, False) then
+    Exit;
 
-  try
-    if (reply^.format = 32) and (reply^.value_len >= 4) then
-    begin
-      pVals := PCardinal(xcb_get_property_value(reply));
-      newLeft := Int32(pVals^);
-      newRight := Int32((pVals + 1)^);
-      newTop := Int32((pVals + 2)^);
-      newBottom := Int32((pVals + 3)^);
-    end
-    else
-    begin
-      newLeft := 0;
-      newRight := 0;
-      newTop := 0;
-      newBottom := 0;
-    end;
+  if (prop.Format = 32) and (Length(prop.Data) >= 16) then
+  begin
+    newLeft   := ReadI32LE(prop.Data, 0);
+    newRight  := ReadI32LE(prop.Data, 4);
+    newTop    := ReadI32LE(prop.Data, 8);
+    newBottom := ReadI32LE(prop.Data, 12);
+  end
+  else
+  begin
+    newLeft := 0;
+    newRight := 0;
+    newTop := 0;
+    newBottom := 0;
+  end;
 
-    changed := (FWindowControlsInset.Left <> newLeft) or
-               (FWindowControlsInset.Right <> newRight) or
-               (FWindowControlsInset.Top <> newTop) or
-               (FWindowControlsInset.Bottom <> newBottom);
+  changed := (FWindowControlsInset.Left <> newLeft) or
+             (FWindowControlsInset.Right <> newRight) or
+             (FWindowControlsInset.Top <> newTop) or
+             (FWindowControlsInset.Bottom <> newBottom);
 
-    if changed then
-    begin
-      FWindowControlsInset.Left := newLeft;
-      FWindowControlsInset.Right := newRight;
-      FWindowControlsInset.Top := newTop;
-      FWindowControlsInset.Bottom := newBottom;
-      OnWindowControlsInsetChanged();
-    end;
-  finally
-    c_free(reply);
+  if changed then
+  begin
+    FWindowControlsInset.Left := newLeft;
+    FWindowControlsInset.Right := newRight;
+    FWindowControlsInset.Top := newTop;
+    FWindowControlsInset.Bottom := newBottom;
+    OnWindowControlsInsetChanged();
   end;
 end;
 
 procedure TFtX11Window.BeginWindowMove(const ARootX, ARootY: Int32);
-var
-  msg: xcb_client_message_event_t;
-  data32: PCardinal;
 begin
-  if (FConnection = nil) or (FWindow = 0) or (GScreen = nil) then Exit;
+  if (FConnection = nil) or (FWindow = 0) or (not GHasScreen) then Exit;
   if atomNetWmMoveresize = 0 then Exit;
 
-  // Release client pointer grab before handing off to the window manager per EWMH spec
-  xcb_ungrab_pointer(FConnection, XCB_CURRENT_TIME);
-  xcb_flush(FConnection);
+  X11UngrabPointer(FConnection, X11_CURRENT_TIME);
+  FConnection.Flush();
   FPressedWidget := nil;
 
-  FillByte(msg, SizeOf(msg), 0);
-  msg.response_type := XCB_CLIENT_MESSAGE;
-  msg.format := 32;
-  msg.window := FWindow;
-  msg.type_ := atomNetWmMoveresize;
-  data32 := PCardinal(@msg.data.raw[0]);
-  (data32 + 0)^ := ARootX;
-  (data32 + 1)^ := ARootY;
-  (data32 + 2)^ := 8; // _NET_WM_MOVERESIZE_MOVE
-  (data32 + 3)^ := 1; // Button 1
-  (data32 + 4)^ := 1; // Normal application source
-
-  xcb_send_event(
-    FConnection,
-    0,
-    GScreen^.root,
-    XCB_EVENT_MASK_SUBSTRUCTURE_REDIRECT or XCB_EVENT_MASK_SUBSTRUCTURE_NOTIFY,
-    PChar(@msg)
-  );
-  xcb_flush(FConnection);
+  X11SendClientMessage32(FConnection, GScreenRoot, FWindow, atomNetWmMoveresize,
+    X11_EVENT_MASK_SUBSTRUCTURE_REDIRECT or X11_EVENT_MASK_SUBSTRUCTURE_NOTIFY,
+    32, UInt32(ARootX), UInt32(ARootY), 8, 1, 1);
+  FConnection.Flush();
 end;
 
 procedure TFtX11Window.BeginWindowResize(const ARootX, ARootY: Int32; const ADirection: Int32);
-var
-  msg: xcb_client_message_event_t;
-  data32: PCardinal;
 begin
-  if (FConnection = nil) or (FWindow = 0) or (GScreen = nil) then Exit;
+  if (FConnection = nil) or (FWindow = 0) or (not GHasScreen) then Exit;
   if atomNetWmMoveresize = 0 then Exit;
 
-  // Release client pointer grab before handing off to the window manager per EWMH spec
-  xcb_ungrab_pointer(FConnection, XCB_CURRENT_TIME);
-  xcb_flush(FConnection);
+  X11UngrabPointer(FConnection, X11_CURRENT_TIME);
+  FConnection.Flush();
   FPressedWidget := nil;
 
-  FillByte(msg, SizeOf(msg), 0);
-  msg.response_type := XCB_CLIENT_MESSAGE;
-  msg.format := 32;
-  msg.window := FWindow;
-  msg.type_ := atomNetWmMoveresize;
-  data32 := PCardinal(@msg.data.raw[0]);
-  (data32 + 0)^ := ARootX;
-  (data32 + 1)^ := ARootY;
-  (data32 + 2)^ := ADirection;
-  (data32 + 3)^ := 1; // Button 1
-  (data32 + 4)^ := 1; // Normal application source
-
-  xcb_send_event(
-    FConnection,
-    0,
-    GScreen^.root,
-    XCB_EVENT_MASK_SUBSTRUCTURE_REDIRECT or XCB_EVENT_MASK_SUBSTRUCTURE_NOTIFY,
-    PChar(@msg)
-  );
-  xcb_flush(FConnection);
+  X11SendClientMessage32(FConnection, GScreenRoot, FWindow, atomNetWmMoveresize,
+    X11_EVENT_MASK_SUBSTRUCTURE_REDIRECT or X11_EVENT_MASK_SUBSTRUCTURE_NOTIFY,
+    32, UInt32(ARootX), UInt32(ARootY), UInt32(ADirection), 1, 1);
+  FConnection.Flush();
 end;
 
 procedure TFtX11Window.BringToFront();
 var
-  valStack: UInt32;
-  cm: xcb_client_message_event_t;
-  data32: PCardinal;
   parentWin: TFtX11Window;
-  parentHandle: xcb_window_t;
   i: Int32;
   w: TFtCustomWindow;
 begin
@@ -1799,44 +1636,27 @@ begin
     end;
 
     if Assigned(parentWin) and (parentWin.FWindow <> 0) then
-    begin
-      parentHandle := parentWin.FWindow;
-      xcb_change_property(FConnection, XCB_PROP_MODE_REPLACE, FWindow,
-                          atomWMTransientFor, XCB_ATOM_WINDOW, 32, 1, @parentHandle);
-    end;
+      X11SetWMTransientFor(FConnection, FWindow, parentWin.FWindow);
 
     UpdateNetWmState();
   end;
 
-  valStack := XCB_STACK_MODE_ABOVE;
-  xcb_configure_window(FConnection, FWindow, XCB_CONFIG_WINDOW_STACK_MODE, @valStack);
+  X11ConfigureWindow(FConnection, FWindow, X11_CONFIG_STACK_MODE, [X11_STACK_ABOVE]);
+  X11SetInputFocus(FConnection, FWindow, X11_INPUT_FOCUS_PTR_ROOT, X11_CURRENT_TIME);
 
-  xcb_set_input_focus(FConnection, XCB_INPUT_FOCUS_POINTER_ROOT, FWindow, XCB_CURRENT_TIME);
-
-  if (atomNetActiveWindow <> 0) and Assigned(GScreen) then
+  if (atomNetActiveWindow <> 0) and GHasScreen then
   begin
-    FillByte(cm, SizeOf(cm), 0);
-    cm.response_type := XCB_CLIENT_MESSAGE;
-    cm.format := 32;
-    cm.window := FWindow;
-    cm.type_ := atomNetActiveWindow;
-    data32 := PCardinal(@cm.data.raw[0]);
-    (data32 + 0)^ := 1; // 1 = application request
-    (data32 + 1)^ := XCB_CURRENT_TIME;
-    (data32 + 2)^ := 0;
-    xcb_send_event(FConnection, 0, GScreen^.root,
-                   XCB_EVENT_MASK_SUBSTRUCTURE_REDIRECT or XCB_EVENT_MASK_SUBSTRUCTURE_NOTIFY,
-                   PChar(@cm));
+    X11SendClientMessage32(FConnection, GScreenRoot, FWindow, atomNetActiveWindow,
+      X11_EVENT_MASK_SUBSTRUCTURE_REDIRECT or X11_EVENT_MASK_SUBSTRUCTURE_NOTIFY,
+      32, 1, X11_CURRENT_TIME, 0, 0, 0);
   end;
 
-  xcb_flush(FConnection);
+  FConnection.Flush();
 end;
 
 procedure TFtX11Window.SetWindowType(AType: TFtWindowType);
 var
-  typeAtom: xcb_atom_t;
-  val: xcb_change_window_attributes_value_list_t;
-  valStack: UInt32;
+  typeAtom: UInt32;
 begin
   inherited SetWindowType(AType);
   if (FWindow = 0) or (FConnection = nil) then Exit;
@@ -1854,13 +1674,11 @@ begin
     typeAtom := atomNetWmWindowTypeNormal;
   end;
 
-  xcb_change_property(FConnection, XCB_PROP_MODE_REPLACE, FWindow, atomNetWmWindowType, XCB_ATOM_ATOM, 32, 1, @typeAtom);
+  X11ChangeProperty(FConnection, FWindow, atomNetWmWindowType, X11_ATOM_ATOM, 32, @typeAtom, 1);
 
   if AType in [ftwtPopupMenu, ftwtDropdownMenu, ftwtTooltip] then
   begin
-    FillByte(val, SizeOf(val), 0);
-    val.override_redirect := 1;
-    xcb_change_window_attributes_aux(FConnection, FWindow, XCB_CW_OVERRIDE_REDIRECT, @val);
+    X11ChangeWindowAttributes(FConnection, FWindow, X11_CW_OVERRIDE_REDIRECT, [1]);
     SetSkipTaskbar(True);
     SetBorderless(True);
   end
@@ -1873,10 +1691,9 @@ begin
   begin
     SetSkipTaskbar(True);
     SetBorderless(True);
-    valStack := XCB_STACK_MODE_BELOW;
-    xcb_configure_window(FConnection, FWindow, XCB_CONFIG_WINDOW_STACK_MODE, @valStack);
+    X11ConfigureWindow(FConnection, FWindow, X11_CONFIG_STACK_MODE, [X11_STACK_BELOW]);
   end;
-  xcb_flush(FConnection);
+  FConnection.Flush();
 end;
 
 procedure TFtX11Window.SetStrutPartial(ALeft, ARight, ATop, ABottom: UInt32;
@@ -1895,7 +1712,7 @@ begin
   strut4[1] := ARight;
   strut4[2] := ATop;
   strut4[3] := ABottom;
-  xcb_change_property(FConnection, XCB_PROP_MODE_REPLACE, FWindow, atomNetWmStrut, XCB_ATOM_CARDINAL, 32, 4, @strut4[0]);
+  X11ChangeProperty(FConnection, FWindow, atomNetWmStrut, X11_ATOM_CARDINAL, 32, @strut4[0], 4);
 
   strut12[0] := ALeft;
   strut12[1] := ARight;
@@ -1909,8 +1726,8 @@ begin
   strut12[9] := ATopEndX;
   strut12[10] := ABottomStartX;
   strut12[11] := ABottomEndX;
-  xcb_change_property(FConnection, XCB_PROP_MODE_REPLACE, FWindow, atomNetWmStrutPartial, XCB_ATOM_CARDINAL, 32, 12, @strut12[0]);
-  xcb_flush(FConnection);
+  X11ChangeProperty(FConnection, FWindow, atomNetWmStrutPartial, X11_ATOM_CARDINAL, 32, @strut12[0], 12);
+  FConnection.Flush();
 end;
 
 procedure TFtX11Window.SetWindowOpacity(AOpacity: Float64);
@@ -1921,13 +1738,13 @@ begin
   if (FConnection = nil) or (FWindow = 0) then Exit;
 
   if AOpacity >= 0.999 then
-    xcb_delete_property(FConnection, FWindow, atomNetWmWindowOpacity)
+    X11DeleteProperty(FConnection, FWindow, atomNetWmWindowOpacity)
   else
   begin
     cardinalValue := UInt32(Round(AOpacity * 4294967295.0));
-    xcb_change_property(FConnection, XCB_PROP_MODE_REPLACE, FWindow, atomNetWmWindowOpacity, XCB_ATOM_CARDINAL, 32, 1, @cardinalValue);
+    X11ChangeProperty(FConnection, FWindow, atomNetWmWindowOpacity, X11_ATOM_CARDINAL, 32, @cardinalValue, 1);
   end;
-  xcb_flush(FConnection);
+  FConnection.Flush();
 end;
 
 procedure TFtX11Window.SetBackgroundBlur(AValue: Boolean);
@@ -1949,17 +1766,17 @@ begin
   begin
     data[0] := 0;
     data[1] := 0;
-    data[2] := Width;
-    data[3] := Height;
-    xcb_change_property(FConnection, XCB_PROP_MODE_REPLACE, FWindow, atomBlurRegionNet, XCB_ATOM_CARDINAL, 32, 4, @data[0]);
-    xcb_change_property(FConnection, XCB_PROP_MODE_REPLACE, FWindow, atomBlurRegionKde, XCB_ATOM_CARDINAL, 32, 4, @data[0]);
+    data[2] := UInt32(Width);
+    data[3] := UInt32(Height);
+    X11ChangeProperty(FConnection, FWindow, atomBlurRegionNet, X11_ATOM_CARDINAL, 32, @data[0], 4);
+    X11ChangeProperty(FConnection, FWindow, atomBlurRegionKde, X11_ATOM_CARDINAL, 32, @data[0], 4);
   end
   else
   begin
-    xcb_delete_property(FConnection, FWindow, atomBlurRegionNet);
-    xcb_delete_property(FConnection, FWindow, atomBlurRegionKde);
+    X11DeleteProperty(FConnection, FWindow, atomBlurRegionNet);
+    X11DeleteProperty(FConnection, FWindow, atomBlurRegionKde);
   end;
-  xcb_flush(FConnection);
+  FConnection.Flush();
 end;
 
 function TFtX11Window.GetScreenWidth(): Int32;
@@ -1974,96 +1791,80 @@ end;
 
 procedure TFtX11Window.UpdateWmNormalHints();
 var
-  hints: xcb_size_hints_t;
+  hints: TX11SizeHints;
 begin
   if (FWindow = 0) or not Assigned(FConnection) then Exit;
 
   FillByte(hints, SizeOf(hints), 0);
-  hints.flags := XCB_ICCCM_SIZE_HINT_US_POSITION or
-                 XCB_ICCCM_SIZE_HINT_P_POSITION or
-                 XCB_ICCCM_SIZE_HINT_P_SIZE;
-  hints.x := X;
-  hints.y := Y;
-  hints.width := Width;
-  hints.height := Height;
-
-  xcb_change_property(FConnection, XCB_PROP_MODE_REPLACE, FWindow,
-                      atomWMNormalHints, XCB_ATOM_WM_SIZE_HINTS, 32,
-                      XCB_ICCCM_NUM_WM_SIZE_HINTS_ELEMENTS, @hints);
+  hints.Flags := X11_ICCCM_SIZE_HINT_US_POSITION or
+                 X11_ICCCM_SIZE_HINT_P_POSITION or
+                 X11_ICCCM_SIZE_HINT_P_SIZE;
+  hints.X := X;
+  hints.Y := Y;
+  hints.Width := Width;
+  hints.Height := Height;
+  X11SetWMNormalHints(FConnection, FWindow, hints);
 end;
 
 procedure TFtX11Window.SetPosition(NewX, NewY: Int32);
-var
-  values: array[0..1] of UInt32;
 begin
   X := NewX;
   Y := NewY;
   if (FWindow <> 0) and Assigned(FConnection) then
   begin
-    values[0] := UInt32(NewX);
-    values[1] := UInt32(NewY);
-    xcb_configure_window(FConnection, FWindow, XCB_CONFIG_WINDOW_X or XCB_CONFIG_WINDOW_Y, @values[0]);
+    X11ConfigureWindow(FConnection, FWindow, X11_CONFIG_X or X11_CONFIG_Y, [UInt32(NewX), UInt32(NewY)]);
     UpdateWmNormalHints();
-    xcb_flush(FConnection);
+    FConnection.Flush();
   end;
 end;
 
 procedure TFtX11Window.GetPosition(out OutX, OutY: Int32);
 var
-  cookie: xcb_translate_coordinates_cookie_t;
-  reply: Pxcb_translate_coordinates_reply_t;
+  dx, dy: Int16;
+  child: UInt32;
 begin
   OutX := X;
   OutY := Y;
-  if FVisible and (FWindow <> 0) and Assigned(FConnection) and Assigned(GScreen) then
+  if FVisible and (FWindow <> 0) and Assigned(FConnection) and GHasScreen then
   begin
-    cookie := xcb_translate_coordinates(FConnection, FWindow, GScreen^.root, 0, 0);
-    reply := xcb_translate_coordinates_reply(FConnection, cookie, nil);
-    if Assigned(reply) then
+    if X11TranslateCoordinatesSync(FConnection, FWindow, GScreenRoot, 0, 0, dx, dy, child) then
     begin
-      OutX := reply^.dst_x;
-      OutY := reply^.dst_y;
-      c_free(reply);
+      OutX := dx;
+      OutY := dy;
     end;
   end;
 end;
 
 function TFtX11Window.ClientToScreen(AX, AY: Int32): TPoint;
 var
-  cookie: xcb_translate_coordinates_cookie_t;
-  reply: Pxcb_translate_coordinates_reply_t;
+  dx, dy: Int16;
+  child: UInt32;
 begin
   Result.X := AX;
   Result.Y := AY;
-  if (FWindow <> 0) and Assigned(FConnection) and Assigned(GScreen) then
+  if (FWindow <> 0) and Assigned(FConnection) and GHasScreen then
   begin
-    cookie := xcb_translate_coordinates(FConnection, FWindow, GScreen^.root, Int16(AX), Int16(AY));
-    reply := xcb_translate_coordinates_reply(FConnection, cookie, nil);
-    if Assigned(reply) then
+    if X11TranslateCoordinatesSync(FConnection, FWindow, GScreenRoot, Int16(AX), Int16(AY), dx, dy, child) then
     begin
-      Result.X := reply^.dst_x;
-      Result.Y := reply^.dst_y;
-      c_free(reply);
+      Result.X := dx;
+      Result.Y := dy;
     end;
   end;
 end;
 
 function TFtX11Window.ScreenToClient(AX, AY: Int32): TPoint;
 var
-  cookie: xcb_translate_coordinates_cookie_t;
-  reply: Pxcb_translate_coordinates_reply_t;
+  dx, dy: Int16;
+  child: UInt32;
 begin
   Result.X := AX;
   Result.Y := AY;
-  if (FWindow <> 0) and Assigned(FConnection) and Assigned(GScreen) then
+  if (FWindow <> 0) and Assigned(FConnection) and GHasScreen then
   begin
-    cookie := xcb_translate_coordinates(FConnection, GScreen^.root, FWindow, Int16(AX), Int16(AY));
-    reply := xcb_translate_coordinates_reply(FConnection, cookie, nil);
-    if Assigned(reply) then
+    if X11TranslateCoordinatesSync(FConnection, GScreenRoot, FWindow, Int16(AX), Int16(AY), dx, dy, child) then
     begin
-      Result.X := reply^.dst_x;
-      Result.Y := reply^.dst_y;
-      c_free(reply);
+      Result.X := dx;
+      Result.Y := dy;
     end;
   end;
 end;
@@ -2079,25 +1880,23 @@ begin
 
   if (FGC <> 0) and Assigned(GConnection) and (FConnection = GConnection) then
   begin
-    xcb_free_gc(FConnection, FGC);
+    X11FreeGC(FConnection, FGC);
     FGC := 0;
   end;
   if (FColormap <> 0) and (FDepth = 32) and Assigned(GConnection) and (FConnection = GConnection) then
   begin
-    xcb_free_colormap(FConnection, FColormap);
+    X11FreeColormap(FConnection, FColormap);
     FColormap := 0;
   end;
   if (FWindow <> 0) and Assigned(GConnection) and (FConnection = GConnection) then
   begin
-    xcb_destroy_window(FConnection, FWindow);
+    X11DestroyWindow(FConnection, FWindow);
     FWindow := 0;
   end;
   inherited Destroy();
 end;
 
 procedure TFtX11Window.Resize(NewW, NewH: Int32; AApplyToBackend: Boolean = True);
-var
-  values: array[0..1] of UInt32;
 begin
   if (NewW <= 0) or (NewH <= 0) or ((NewW = Width) and (NewH = Height)) then Exit;
 
@@ -2108,13 +1907,11 @@ begin
 
   if AApplyToBackend and (FWindow <> 0) and Assigned(FConnection) then
   begin
-    values[0] := UInt32(Width);
-    values[1] := UInt32(Height);
-    xcb_configure_window(FConnection, FWindow, XCB_CONFIG_WINDOW_WIDTH or XCB_CONFIG_WINDOW_HEIGHT, @values[0]);
+    X11ConfigureWindow(FConnection, FWindow, X11_CONFIG_WIDTH or X11_CONFIG_HEIGHT, [UInt32(Width), UInt32(Height)]);
     if FBackgroundBlur then
       UpdateBlurBehindRegion();
     UpdateWmNormalHints();
-    xcb_flush(FConnection);
+    FConnection.Flush();
   end;
 
   FFullRepaint := True;
@@ -2128,12 +1925,12 @@ begin
   if (FWindow <> 0) and Assigned(FConnection) then
   begin
     UpdateWmNormalHints();
-    xcb_map_window(FConnection, FWindow);
+    X11MapWindow(FConnection, FWindow);
     ApplyInputShape();
     FNeedsRepaint := True;
     if FExtendedClientArea then
       QueryControlsInset();
-    xcb_flush(FConnection);
+    FConnection.Flush();
     if FIsModal or (FWindowType in [ftwtDialog, ftwtPopupMenu, ftwtDropdownMenu, ftwtUtility]) then
       BringToFront();
   end;
@@ -2150,8 +1947,8 @@ begin
   inherited Hide();
   if (FWindow <> 0) and Assigned(FConnection) then
   begin
-    xcb_unmap_window(FConnection, FWindow);
-    xcb_flush(FConnection);
+    X11UnmapWindow(FConnection, FWindow);
+    FConnection.Flush();
   end;
 end;
 
@@ -2162,8 +1959,6 @@ var
 begin
   if (Width <= 0) or (Height <= 0) or (FWindow = 0) or not Assigned(FCanvas) or not Assigned(FConnection) then Exit;
 
-  // Style is resolved during paint, so this is the point at which a radius change is
-  // known. Cheap: it returns immediately unless the shape would actually differ.
   ApplyInputShape();
 
   isPartial := FHasDirtyRect and not FFullRepaint;
@@ -2184,9 +1979,6 @@ begin
   PresentPixels(dirtyX, dirtyY, dirtyW, dirtyH, isPartial);
 end;
 
-// Row rectangles covering a rounded rectangle of AW x AH with corner radius ARadius.
-// Only the corner bands need one rectangle per row; the middle is a single full-width
-// strip. Returns an empty array when there is no radius, which means "no shape".
 function TFtX11Window.BuildRoundedInputRects(AW, AH: Int32; ARadius: Float64): TFtXcbRectArray;
 begin
   Result := FtBuildRoundedInputRects(AW, AH, ARadius);
@@ -2196,9 +1988,7 @@ procedure TFtX11Window.ApplyInputShape();
 var
   st: TFtWidgetStyle;
   radius: Float64;
-  cookie: xcb_query_extension_cookie_t;
-  extReply: Pxcb_query_extension_reply_t;
-  rects: array of xcb_rectangle_t;
+  rects: array of TX11Rect;
 begin
   if (FWindow = 0) or not Assigned(FConnection) then Exit;
 
@@ -2207,49 +1997,35 @@ begin
   if st.HasBorderRadius and (st.BorderRadius > 0.0) then
     radius := st.BorderRadius;
 
-  // Nothing to do unless the shape would actually change.
   if FShapeApplied and (Abs(FShapeRadius - radius) < 0.01) and
      (FShapeW = Width) and (FShapeH = Height) then
     Exit;
 
-  // Without the SHAPE extension there is nothing to set; leave the window rectangular
-  // rather than sending a request the server will reject.
-  cookie := xcb_query_extension(FConnection, 5, PChar('SHAPE'));
-  extReply := xcb_query_extension_reply(FConnection, cookie, nil);
-  if extReply = nil then Exit;
-  try
-    if extReply^.present = 0 then Exit;
-  finally
-    // XCB allocated this buffer with malloc; FreeMem would corrupt the Pascal heap.
-    // xcb_free is inline in the C header, so the C free itself is what is bound here.
-    c_free(extReply);
-  end;
+  if not GShapeInfo.Available then Exit;
 
   if radius > 0.0 then
   begin
     rects := BuildRoundedInputRects(Width, Height, radius);
     if Length(rects) > 0 then
-      xcb_shape_rectangles(FConnection, XCB_SHAPE_SO_SET, XCB_SHAPE_SK_INPUT,
-                           XCB_SHAPE_SO_SET, FWindow, 0, 0, Length(rects), @rects[0]);
+      X11ShapeRectangles(FConnection, GShapeInfo, X11_SHAPE_SO_SET, X11_SHAPE_SK_INPUT,
+        X11_SHAPE_ORDER_UNSORTED, FWindow, 0, 0, rects);
   end
   else
   begin
-    // No radius: one rectangle covering the window, i.e. the default input region.
-    // Clearing the region outright would make the whole window click-through.
     SetLength(rects, 1);
-    rects[0].x := 0;
-    rects[0].y := 0;
-    rects[0].width := UInt32(Width);
-    rects[0].height := UInt32(Height);
-    xcb_shape_rectangles(FConnection, XCB_SHAPE_SO_SET, XCB_SHAPE_SK_INPUT,
-                         XCB_SHAPE_SO_SET, FWindow, 0, 0, 1, @rects[0]);
+    rects[0].X := 0;
+    rects[0].Y := 0;
+    rects[0].Width := UInt16(Width);
+    rects[0].Height := UInt16(Height);
+    X11ShapeRectangles(FConnection, GShapeInfo, X11_SHAPE_SO_SET, X11_SHAPE_SK_INPUT,
+      X11_SHAPE_ORDER_UNSORTED, FWindow, 0, 0, rects);
   end;
 
   FShapeRadius := radius;
   FShapeW := Width;
   FShapeH := Height;
   FShapeApplied := True;
-  xcb_flush(FConnection);
+  FConnection.Flush();
 end;
 
 procedure TFtX11Window.PresentPixels(dirtyX, dirtyY, dirtyW, dirtyH: Int32; isPartial: Boolean);
@@ -2259,15 +2035,15 @@ begin
   if isPartial then
   begin
     if (dirtyW > 0) and (dirtyH > 0) then
-      FtXcbPutImage(FConnection, FWindow, FGC, FDepth, FPixelBuffer, Width, Height,
+      FtX11PutImage(FConnection, FWindow, FGC, FDepth, FPixelBuffer, Width, Height,
                     dirtyX, dirtyY, dirtyW, dirtyH, FScratchBuffer, FScratchBufferSize);
   end
   else
   begin
-    FtXcbPutImage(FConnection, FWindow, FGC, FDepth, FPixelBuffer, Width, Height,
+    FtX11PutImage(FConnection, FWindow, FGC, FDepth, FPixelBuffer, Width, Height,
                   0, 0, Width, Height, FScratchBuffer, FScratchBufferSize);
   end;
-  xcb_flush(FConnection);
+  FConnection.Flush();
 end;
 
 procedure TFtX11Window.ClearActivePopup();
@@ -2281,30 +2057,19 @@ procedure TFtX11Window.ClaimPrimarySelection(const AText: string);
 begin
   if (FWindow <> 0) and Assigned(FConnection) then
   begin
-    xcb_set_selection_owner(FConnection, FWindow, 1 {XA_PRIMARY}, XCB_CURRENT_TIME);
-    xcb_flush(FConnection);
+    X11SetSelectionOwner(FConnection, FWindow, X11_ATOM_PRIMARY, X11_CURRENT_TIME);
+    FConnection.Flush();
   end;
 end;
 
 procedure TFtX11Window.ClearPrimarySelection();
-var
-  cookie: xcb_get_selection_owner_cookie_t;
-  reply: Pxcb_get_selection_owner_reply_t;
-  isOwner: Boolean;
 begin
   if (FWindow <> 0) and Assigned(FConnection) then
   begin
-    cookie := xcb_get_selection_owner(FConnection, 1);
-    reply := xcb_get_selection_owner_reply(FConnection, cookie, nil);
-    if Assigned(reply) then
+    if X11GetSelectionOwnerSync(FConnection, X11_ATOM_PRIMARY) = FWindow then
     begin
-      isOwner := (reply^.owner = FWindow);
-      c_free(reply);
-      if isOwner then
-      begin
-        xcb_set_selection_owner(FConnection, 0, 1, XCB_CURRENT_TIME);
-        xcb_flush(FConnection);
-      end;
+      X11SetSelectionOwner(FConnection, 0, X11_ATOM_PRIMARY, X11_CURRENT_TIME);
+      FConnection.Flush();
     end;
   end;
 end;
@@ -2357,23 +2122,17 @@ begin
   Result := nil;
 end;
 
-function FtFetchSelectionFromXCB(ASelectionAtom: xcb_atom_t): string;
+function FtFetchSelectionFromX11(ASelectionAtom: UInt32): string;
 var
   win: TFtX11Window;
-  conn: Pxcb_connection_t;
-  ownerCookie: xcb_get_selection_owner_cookie_t;
-  ownerReply: Pxcb_get_selection_owner_reply_t;
-  ownerWin: xcb_window_t;
-  targetAtom: xcb_atom_t;
+  conn: TX11Connection;
+  ownerWin: UInt32;
+  targetAtom: UInt32;
   attempt: Int32;
   startTime: UInt64;
-  ev: Pxcb_generic_event_t;
-  evType: Byte;
-  selNotify: Pxcb_selection_notify_event_t;
-  propCookie: xcb_get_property_cookie_t;
-  propReply: Pxcb_get_property_reply_t;
-  propLen: UInt32;
-  propData: Pointer;
+  rawEv: TX11Bytes;
+  ev: TX11Event;
+  prop: TX11PropertyData;
 begin
   Result := '';
   win := GetSelectionRequestorWindow();
@@ -2381,17 +2140,12 @@ begin
     Exit;
 
   conn := win.FConnection;
-  ownerCookie := xcb_get_selection_owner(conn, ASelectionAtom);
-  ownerReply := xcb_get_selection_owner_reply(conn, ownerCookie, nil);
-  if not Assigned(ownerReply) then Exit;
-  ownerWin := ownerReply^.owner;
-  c_free(ownerReply);
-
+  ownerWin := X11GetSelectionOwnerSync(conn, ASelectionAtom);
   if ownerWin = 0 then Exit;
 
   if ownerWin = win.FWindow then
   begin
-    if ASelectionAtom = 1 then
+    if ASelectionAtom = X11_ATOM_PRIMARY then
       Exit(gPrimarySelectionText)
     else
       Exit(gClipboardText);
@@ -2404,7 +2158,7 @@ begin
       if (TObject(GWindows[attempt]) is TFtX11Window) and
          (TFtX11Window(GWindows[attempt]).FWindow = ownerWin) then
       begin
-        if ASelectionAtom = 1 then
+        if ASelectionAtom = X11_ATOM_PRIMARY then
           Exit(gPrimarySelectionText)
         else
           Exit(gClipboardText);
@@ -2417,47 +2171,31 @@ begin
     if attempt = 1 then
       targetAtom := atomUTF8String
     else
-      targetAtom := XCB_ATOM_STRING;
+      targetAtom := X11_ATOM_STRING;
 
-    xcb_delete_property(conn, win.FWindow, atomFtSelection);
-    xcb_convert_selection(conn, win.FWindow, ASelectionAtom, targetAtom, atomFtSelection, XCB_CURRENT_TIME);
-    xcb_flush(conn);
+    X11DeleteProperty(conn, win.FWindow, atomFtSelection);
+    X11ConvertSelection(conn, win.FWindow, ASelectionAtom, targetAtom, atomFtSelection, X11_CURRENT_TIME);
+    conn.Flush();
 
     startTime := GetTickCount64();
     while (GetTickCount64() - startTime < 300) do
     begin
-      ev := xcb_poll_for_event(conn);
-      if Assigned(ev) then
+      if conn.PollRawEvent(rawEv) then
       begin
-        evType := ev^.response_type and $7F;
-        if evType = XCB_SELECTION_NOTIFY then
+        ev := X11DecodeEvent(GShmInfo, rawEv);
+        if ev.RawType = X11_EV_SELECTION_NOTIFY then
         begin
-          selNotify := Pxcb_selection_notify_event_t(ev);
-          if selNotify^.property_ <> 0 then
+          if ev.PropertyAtom <> 0 then
           begin
-            propCookie := xcb_get_property(conn, 1, win.FWindow, selNotify^.property_, XCB_GET_PROPERTY_TYPE_ANY, 0, 1024 * 1024);
-            propReply := xcb_get_property_reply(conn, propCookie, nil);
-            if Assigned(propReply) then
-            begin
-              propLen := xcb_get_property_value_length(propReply);
-              propData := xcb_get_property_value(propReply);
-              if propLen > 0 then
-              begin
-                SetLength(Result, propLen);
-                Move(PByte(propData)^, PByte(PChar(Result))^, propLen);
-              end;
-              c_free(propReply);
-            end;
+            if X11GetPropertySync(conn, win.FWindow, ev.PropertyAtom, X11_ATOM_ANY, prop, True) and
+               (Length(prop.Data) > 0) then
+              Result := ReadStrBytes(prop.Data, 0, Length(prop.Data));
           end;
-          c_free(ev);
           if Result <> '' then Exit;
           Break;
         end
         else
-        begin
-          win.HandleGenericEvent(ev);
-          c_free(ev);
-        end;
+          win.HandleRawEvent(rawEv);
       end
       else
         FtSleep(2);
@@ -2465,55 +2203,40 @@ begin
   end;
 end;
 
-function FetchClipboardFromXCB(): string;
+function FetchClipboardFromX11(): string;
 var
   win: TFtX11Window;
-  conn: Pxcb_connection_t;
-  cookie: xcb_get_selection_owner_cookie_t;
-  reply: Pxcb_get_selection_owner_reply_t;
-  owner: xcb_window_t;
+  conn: TX11Connection;
+  owner: UInt32;
   fetched: string;
 begin
   win := GetSelectionRequestorWindow();
   if Assigned(win) and Assigned(win.FConnection) and (win.FWindow <> 0) then
   begin
     conn := win.FConnection;
-    cookie := xcb_get_selection_owner(conn, atomClipboard);
-    reply := xcb_get_selection_owner_reply(conn, cookie, nil);
-    if Assigned(reply) then
+    owner := X11GetSelectionOwnerSync(conn, atomClipboard);
+    if owner <> 0 then
     begin
-      owner := reply^.owner;
-      c_free(reply);
+      if owner = win.FWindow then
+        Exit(gClipboardText);
 
-      if owner <> 0 then
+      fetched := FtFetchSelectionFromX11(atomClipboard);
+      if fetched <> '' then
       begin
-        if owner = win.FWindow then
-          Exit(gClipboardText);
-
-        fetched := FtFetchSelectionFromXCB(atomClipboard);
+        gClipboardText := fetched;
+        Exit(fetched);
+      end;
+    end
+    else
+    begin
+      owner := X11GetSelectionOwnerSync(conn, X11_ATOM_PRIMARY);
+      if (owner <> 0) and (owner <> win.FWindow) then
+      begin
+        fetched := FtFetchSelectionFromX11(X11_ATOM_PRIMARY);
         if fetched <> '' then
         begin
           gClipboardText := fetched;
           Exit(fetched);
-        end;
-      end
-      else
-      begin
-        cookie := xcb_get_selection_owner(conn, 1);
-        reply := xcb_get_selection_owner_reply(conn, cookie, nil);
-        if Assigned(reply) then
-        begin
-          owner := reply^.owner;
-          c_free(reply);
-          if (owner <> 0) and (owner <> win.FWindow) then
-          begin
-            fetched := FtFetchSelectionFromXCB(1);
-            if fetched <> '' then
-            begin
-              gClipboardText := fetched;
-              Exit(fetched);
-            end;
-          end;
         end;
       end;
     end;
@@ -2530,8 +2253,7 @@ end;
 procedure TFtX11Window.UpdateCursor();
 var
   target: TFtWidget;
-  valList: xcb_change_window_attributes_value_list_t;
-  targetCursor: xcb_cursor_t;
+  targetCursor: UInt32;
   cType: Int32;
 begin
   if (FWindow = 0) or (FConnection = nil) then Exit;
@@ -2560,29 +2282,27 @@ begin
   if targetCursor = FCurrentCursor then Exit;
   FCurrentCursor := targetCursor;
 
-  FillByte(valList, SizeOf(valList), 0);
-  valList.cursor := targetCursor;
-  xcb_change_window_attributes_aux(FConnection, FWindow, XCB_CW_CURSOR, @valList);
-  xcb_flush(FConnection);
+  X11ChangeWindowAttributes(FConnection, FWindow, X11_CW_CURSOR, [targetCursor]);
+  FConnection.Flush();
 end;
 
 procedure TFtX11Window.ClaimClipboard();
 begin
   if Assigned(FConnection) and (FWindow <> 0) and (atomClipboard <> 0) then
   begin
-    xcb_set_selection_owner(FConnection, FWindow, atomClipboard, XCB_CURRENT_TIME);
-    xcb_flush(FConnection);
+    X11SetSelectionOwner(FConnection, FWindow, atomClipboard, X11_CURRENT_TIME);
+    FConnection.Flush();
   end;
 end;
 
 function TFtX11Window.FetchClipboardText(): string;
 begin
-  Result := FetchClipboardFromXCB();
+  Result := FetchClipboardFromX11();
 end;
 
 function TFtX11Window.FetchPrimarySelectionText(): string;
 begin
-  Result := FtFetchSelectionFromXCB(1);
+  Result := FtFetchSelectionFromX11(X11_ATOM_PRIMARY);
 end;
 
 procedure TFtX11Window.GrabInput();
@@ -2590,44 +2310,29 @@ begin
   FtGrabMenuInput(Self);
 end;
 
-// Takes the popup grab. Returns False when the server refuses because the window is not
-// viewable yet, which is the normal case for a window a WM has not mapped.
 function TFtX11Window.TryGrabPopupInput(): Boolean;
 var
   mask: UInt16;
-  cookie: xcb_grab_pointer_cookie_t;
-  reply: Pxcb_grab_pointer_reply_t;
+  status: Byte;
 begin
   Result := False;
   if (FWindow = 0) or not Assigned(FConnection) then Exit;
 
-  // owner_events = 1 reports pointer events over other windows of the same client
-  // normally to those windows, enabling hover transitions and interactions across
-  // sibling widgets (e.g. top panel applets and toolbars). Pointer events outside the
-  // client are reported to FWindow so the popup learns it was dismissed.
-  mask := XCB_EVENT_MASK_BUTTON_PRESS or
-          XCB_EVENT_MASK_BUTTON_RELEASE or
-          XCB_EVENT_MASK_POINTER_MOTION;
+  mask := X11_EVENT_MASK_BUTTON_PRESS or
+          X11_EVENT_MASK_BUTTON_RELEASE or
+          X11_EVENT_MASK_POINTER_MOTION;
 
-  cookie := xcb_grab_pointer(FConnection, 1, FWindow, mask,
-                             XCB_GRAB_MODE_ASYNC, XCB_GRAB_MODE_ASYNC, 0, 0,
-                             XCB_CURRENT_TIME);
-  reply := xcb_grab_pointer_reply(FConnection, cookie, nil);
-  if reply <> nil then
-  begin
-    // GrabSuccess is 0. NotViewable is 3 and is the one worth retrying; anything else
-    // (AlreadyGrabbed, Frozen) will not improve by waiting for this window to map.
-    Result := reply^.status = 0;
-    if (not Result) and (reply^.status <> 3) then
-      FPopupGrabPending := False;
-    c_free(reply);
-  end;
+  status := X11GrabPointerSync(FConnection, FWindow, True, mask,
+    X11_GRAB_MODE_ASYNC, X11_GRAB_MODE_ASYNC, 0, 0, X11_CURRENT_TIME);
+  Result := (status = 0);
+  if (not Result) and (status <> 3) then
+    FPopupGrabPending := False;
 
   if Result then
   begin
-    xcb_grab_keyboard(FConnection, 1, FWindow, XCB_CURRENT_TIME,
-                      XCB_GRAB_MODE_ASYNC, XCB_GRAB_MODE_ASYNC);
-    xcb_flush(FConnection);
+    X11GrabKeyboardSync(FConnection, FWindow, True, X11_CURRENT_TIME,
+      X11_GRAB_MODE_ASYNC, X11_GRAB_MODE_ASYNC);
+    FConnection.Flush();
   end;
 end;
 
@@ -2924,7 +2629,7 @@ begin
   end;
 end;
 
-function LookupKeySym(AKeycode: xcb_keycode_t; AState: UInt32): UInt32;
+function LookupKeySym(AKeycode: Byte; AState: UInt32): UInt32;
 var
   baseCol: Int32;
   k0, k1: UInt32;
@@ -2935,18 +2640,18 @@ begin
   baseCol := 0;
   if (AState and $80) <> 0 then
   begin
-    k0 := xcb_key_symbols_get_keysym(GKeySymbols, AKeycode, 2);
+    k0 := GKeySymbols.GetKeysym(AKeycode, 2);
     if (k0 <> 0) and (k0 <> XK_VoidSymbol) then
       baseCol := 2;
   end;
 
-  k0 := xcb_key_symbols_get_keysym(GKeySymbols, AKeycode, baseCol);
-  k1 := xcb_key_symbols_get_keysym(GKeySymbols, AKeycode, baseCol + 1);
+  k0 := GKeySymbols.GetKeysym(AKeycode, baseCol);
+  k1 := GKeySymbols.GetKeysym(AKeycode, baseCol + 1);
 
   Result := TranslateKeySym(k0, k1, AState);
 end;
 
-function XdndActionToAtom(AAction: Int32): xcb_atom_t;
+function XdndActionToAtom(AAction: Int32): UInt32;
 begin
   case AAction of
     FT_DROP_ACTION_COPY: Result := atomXdndActionCopy;
@@ -2959,7 +2664,7 @@ begin
   end;
 end;
 
-function AtomToXdndAction(AAtom: xcb_atom_t): Int32;
+function AtomToXdndAction(AAtom: UInt32): Int32;
 begin
   if (AAtom = 0) then
     Result := FT_DROP_ACTION_NONE
@@ -2977,86 +2682,38 @@ begin
     Result := FT_DROP_ACTION_COPY;
 end;
 
-function GetAtomNameStr(AConn: Pxcb_connection_t; AAtom: xcb_atom_t): string;
-var
-  cookie: xcb_get_atom_name_cookie_t;
-  reply: Pxcb_get_atom_name_reply_t;
-  len: Int32;
-  p: PChar;
+function GetAtomNameStr(AConn: TX11Connection; AAtom: UInt32): string;
 begin
-  Result := '';
-  if (AConn = nil) or (AAtom = 0) then Exit;
-  cookie := xcb_get_atom_name(AConn, AAtom);
-  reply := xcb_get_atom_name_reply(AConn, cookie, nil);
-  if Assigned(reply) then
-  begin
-    len := xcb_get_atom_name_name_length(reply);
-    p := xcb_get_atom_name_name(reply);
-    if (len > 0) and Assigned(p) then
-    begin
-      SetLength(Result, len);
-      Move(PByte(p)^, PByte(PChar(Result))^, len);
-    end;
-    c_free(reply);
-  end;
+  Result := X11GetAtomNameSync(AConn, AAtom);
 end;
 
-procedure SendXdndClientMessage(AConn: Pxcb_connection_t; ADestWin, AMsgType: xcb_atom_t;
+procedure SendXdndClientMessage(AConn: TX11Connection; ADestWin, AMsgType: UInt32;
                                 d0, d1, d2, d3, d4: UInt32);
-var
-  ev: xcb_client_message_event_t;
 begin
   if (AConn = nil) or (ADestWin = 0) or (AMsgType = 0) then Exit;
-  FillByte(ev, SizeOf(ev), 0);
-  ev.response_type := XCB_CLIENT_MESSAGE;
-  ev.format := 32;
-  ev.window := ADestWin;
-  ev.type_ := AMsgType;
-  PCardinal(@ev.data.raw[0])^ := d0;
-  PCardinal(@ev.data.raw[4])^ := d1;
-  PCardinal(@ev.data.raw[8])^ := d2;
-  PCardinal(@ev.data.raw[12])^ := d3;
-  PCardinal(@ev.data.raw[16])^ := d4;
-  xcb_send_event(AConn, 0, ADestWin, 0, PChar(@ev));
-  xcb_flush(AConn);
+  X11SendClientMessage32(AConn, ADestWin, ADestWin, AMsgType, 0, 32, d0, d1, d2, d3, d4);
+  AConn.Flush();
 end;
 
-function QueryXdndAwareVersion(AConn: Pxcb_connection_t; AWin: xcb_window_t): Int32;
+function QueryXdndAwareVersion(AConn: TX11Connection; AWin: UInt32): Int32;
 var
-  cookie: xcb_get_property_cookie_t;
-  reply: Pxcb_get_property_reply_t;
-  len: Int32;
-  p: PCardinal;
+  prop: TX11PropertyData;
 begin
   Result := 0;
   if (AConn = nil) or (AWin = 0) or (atomXdndAware = 0) then Exit;
-  cookie := xcb_get_property(AConn, 0, AWin, atomXdndAware, XCB_GET_PROPERTY_TYPE_ANY, 0, 1);
-  reply := xcb_get_property_reply(AConn, cookie, nil);
-  if Assigned(reply) then
-  begin
-    len := xcb_get_property_value_length(reply);
-    if len >= 4 then
-    begin
-      p := PCardinal(xcb_get_property_value(reply));
-      if Assigned(p) then
-        Result := Int32(p^);
-    end;
-    c_free(reply);
-  end;
+  if X11GetPropertySync(AConn, AWin, atomXdndAware, X11_ATOM_ANY, prop, False) and
+     (Length(prop.Data) >= 4) then
+    Result := ReadI32LE(prop.Data, 0);
 end;
 
-function FindXdndAwareInSubtree(AConn: Pxcb_connection_t; AWin: xcb_window_t;
-                                ALocX, ALocY: Int32; out HitOccludingNonAware: Boolean): xcb_window_t;
+function FindXdndAwareInSubtree(AConn: TX11Connection; AWin: UInt32;
+                                ALocX, ALocY: Int32; out HitOccludingNonAware: Boolean): UInt32;
 var
-  treeCookie: xcb_query_tree_cookie_t;
-  treeReply: Pxcb_query_tree_reply_t;
-  attrCookie: xcb_get_window_attributes_cookie_t;
-  attrReply: Pxcb_get_window_attributes_reply_t;
-  geomCookie: xcb_get_geometry_cookie_t;
-  geomReply: Pxcb_get_geometry_reply_t;
-  children: Pxcb_window_t;
-  count, i: Int32;
-  childWin, subRes: xcb_window_t;
+  tree: TX11QueryTreeResult;
+  attr: TX11WindowAttributes;
+  geom: TX11Geometry;
+  i: Int32;
+  childWin, subRes: UInt32;
   cx, cy, cw, ch: Int32;
   childOccluding: Boolean;
 begin
@@ -3064,61 +2721,37 @@ begin
   HitOccludingNonAware := False;
   if (AConn = nil) or (AWin = 0) then Exit;
 
-  treeCookie := xcb_query_tree(AConn, AWin);
-  treeReply := xcb_query_tree_reply(AConn, treeCookie, nil);
-  if not Assigned(treeReply) then Exit;
-  try
-    count := xcb_query_tree_children_length(treeReply);
-    children := xcb_query_tree_children(treeReply);
-    // Walk top-to-bottom in stacking order (last child is topmost)
-    for i := count - 1 downto 0 do
+  if not X11QueryTreeSync(AConn, AWin, tree) then Exit;
+  for i := High(tree.Children) downto 0 do
+  begin
+    childWin := tree.Children[i];
+    if (not X11GetWindowAttributesSync(AConn, childWin, attr)) or
+       (attr.MapState <> X11_MAP_STATE_VIEWABLE) then
+      Continue;
+
+    if not X11GetGeometrySync(AConn, childWin, geom) then
+      Continue;
+    cx := geom.X;
+    cy := geom.Y;
+    cw := geom.Width;
+    ch := geom.Height;
+
+    if (ALocX >= cx) and (ALocX < cx + cw) and (ALocY >= cy) and (ALocY < cy + ch) then
     begin
-      childWin := Pxcb_window_t(UInt(children) + UInt(i) * SizeOf(xcb_window_t))^;
-
-      attrCookie := xcb_get_window_attributes(AConn, childWin);
-      attrReply := xcb_get_window_attributes_reply(AConn, attrCookie, nil);
-      if not Assigned(attrReply) then Continue;
-      if attrReply^.map_state <> 2 then // 2 = XCB_MAP_STATE_VIEWABLE
-      begin
-        c_free(attrReply);
-        Continue;
-      end;
-      c_free(attrReply);
-
-      geomCookie := xcb_get_geometry(AConn, childWin);
-      geomReply := xcb_get_geometry_reply(AConn, geomCookie, nil);
-      if not Assigned(geomReply) then Continue;
-      cx := geomReply^.x;
-      cy := geomReply^.y;
-      cw := geomReply^.width;
-      ch := geomReply^.height;
-      c_free(geomReply);
-
-      if (ALocX >= cx) and (ALocX < cx + cw) and (ALocY >= cy) and (ALocY < cy + ch) then
-      begin
-        childOccluding := False;
-        subRes := FindXdndAwareInSubtree(AConn, childWin, ALocX - cx, ALocY - cy, childOccluding);
-        if subRes <> 0 then
-          Exit(subRes);
-        if QueryXdndAwareVersion(AConn, childWin) > 0 then
-          Exit(childWin);
-        if childOccluding then
-        begin
-          HitOccludingNonAware := True;
-          Exit(0);
-        end;
-        // Visible child covered cursor without XdndAware: stops lower windows from stealing drop
-        HitOccludingNonAware := True;
-        Exit(0);
-      end;
+      childOccluding := False;
+      subRes := FindXdndAwareInSubtree(AConn, childWin, ALocX - cx, ALocY - cy, childOccluding);
+      if subRes <> 0 then
+        Exit(subRes);
+      if QueryXdndAwareVersion(AConn, childWin) > 0 then
+        Exit(childWin);
+      HitOccludingNonAware := True;
+      Exit(0);
     end;
-  finally
-    c_free(treeReply);
   end;
 end;
 
-function FindXdndTargetWindowAt(AConn: Pxcb_connection_t; ARootWin: xcb_window_t;
-                                ARootX, ARootY: Int32): xcb_window_t;
+function FindXdndTargetWindowAt(AConn: TX11Connection; ARootWin: UInt32;
+                                ARootX, ARootY: Int32): UInt32;
 var
   occl: Boolean;
 begin
@@ -3126,82 +2759,67 @@ begin
   Result := FindXdndAwareInSubtree(AConn, ARootWin, ARootX, ARootY, occl);
 end;
 
-function ReadXdndTypeList(AConn: Pxcb_connection_t; ASrcWin: xcb_window_t): string;
+function ReadXdndTypeList(AConn: TX11Connection; ASrcWin: UInt32): string;
 var
-  cookie: xcb_get_property_cookie_t;
-  reply: Pxcb_get_property_reply_t;
-  len, count, i: Int32;
-  atoms: Pxcb_atom_t;
+  prop: TX11PropertyData;
+  count, i: Int32;
   mime: string;
 begin
   Result := '';
   if (AConn = nil) or (ASrcWin = 0) or (atomXdndTypeList = 0) then Exit;
-  cookie := xcb_get_property(AConn, 0, ASrcWin, atomXdndTypeList, XCB_ATOM_ATOM, 0, 256);
-  reply := xcb_get_property_reply(AConn, cookie, nil);
-  if Assigned(reply) then
+  if X11GetPropertySync(AConn, ASrcWin, atomXdndTypeList, X11_ATOM_ATOM, prop, False) then
   begin
-    len := xcb_get_property_value_length(reply);
-    count := len div SizeOf(xcb_atom_t);
-    atoms := Pxcb_atom_t(xcb_get_property_value(reply));
-    if Assigned(atoms) then
+    count := Length(prop.Data) div 4;
+    for i := 0 to count - 1 do
     begin
-      for i := 0 to count - 1 do
-      begin
-        mime := GetAtomNameStr(AConn, Pxcb_atom_t(UInt(atoms) + UInt(i) * SizeOf(xcb_atom_t))^);
-        if mime <> '' then
-          Result := Result + mime + #10;
-      end;
+      mime := GetAtomNameStr(AConn, ReadU32LE(prop.Data, i * 4));
+      if mime <> '' then
+        Result := Result + mime + #10;
     end;
-    c_free(reply);
   end;
 end;
 
-function RootToWindowCoords(AConn: Pxcb_connection_t; ADstWin: xcb_window_t;
+function RootToWindowCoords(AConn: TX11Connection; ADstWin: UInt32;
                             ARootX, ARootY: Int32; out ALocX, ALocY: Int32): Boolean;
 var
-  cookie: xcb_translate_coordinates_cookie_t;
-  reply: Pxcb_translate_coordinates_reply_t;
+  dx, dy: Int16;
+  child: UInt32;
 begin
   ALocX := 0;
   ALocY := 0;
   Result := False;
-  if (AConn = nil) or not Assigned(GScreen) or (ADstWin = 0) then Exit;
-  cookie := xcb_translate_coordinates(AConn, GScreen^.root, ADstWin, Int16(ARootX), Int16(ARootY));
-  reply := xcb_translate_coordinates_reply(AConn, cookie, nil);
-  if Assigned(reply) then
+  if (AConn = nil) or (not GHasScreen) or (ADstWin = 0) then Exit;
+  if X11TranslateCoordinatesSync(AConn, GScreenRoot, ADstWin, Int16(ARootX), Int16(ARootY), dx, dy, child) then
   begin
-    ALocX := reply^.dst_x;
-    ALocY := reply^.dst_y;
+    ALocX := dx;
+    ALocY := dy;
     Result := True;
-    c_free(reply);
   end;
 end;
 
-procedure TFtX11Window.HandleXdndClientMessage(cm: Pxcb_client_message_event_t);
+procedure TFtX11Window.HandleXdndClientMessage(const ev: TX11Event);
 var
-  d0, d1, d2, d3, d4: UInt32;
-  msgType: xcb_atom_t;
+  d0, d1, d2, d4: UInt32;
+  msgType: UInt32;
   mime: string;
   i: Int32;
-  aAtom: xcb_atom_t;
+  aAtom: UInt32;
   rootX, rootY, locX, locY: Int32;
   prefAction, resAction: Int32;
-  targetAtom: xcb_atom_t;
-  qpCookie: xcb_query_pointer_cookie_t;
-  qpReply: Pxcb_query_pointer_reply_t;
+  targetAtom: UInt32;
+  qp: TX11PointerQuery;
   curState: UInt32;
   statusFlags: UInt32;
 begin
-  msgType := cm^.type_;
-  d0 := PCardinal(@cm^.data.raw[0])^;
-  d1 := PCardinal(@cm^.data.raw[4])^;
-  d2 := PCardinal(@cm^.data.raw[8])^;
-  d3 := PCardinal(@cm^.data.raw[12])^;
-  d4 := PCardinal(@cm^.data.raw[16])^;
+  msgType := ev.MessageType;
+  d0 := ev.Data32[0];
+  d1 := ev.Data32[1];
+  d2 := ev.Data32[2];
+  d4 := ev.Data32[4];
 
   if (atomXdndEnter <> 0) and (msgType = atomXdndEnter) then
   begin
-    FXdndSourceWin := xcb_window_t(d0);
+    FXdndSourceWin := d0;
     FXdndVersion := Byte((d1 shr 24) and $FF);
     FXdndMimeList := '';
     if (d1 and 1) <> 0 then
@@ -3210,7 +2828,7 @@ begin
     begin
       for i := 0 to 2 do
       begin
-        aAtom := xcb_atom_t(PCardinal(@cm^.data.raw[8 + i * 4])^);
+        aAtom := ev.Data32[2 + i];
         if aAtom <> 0 then
         begin
           mime := GetAtomNameStr(FConnection, aAtom);
@@ -3226,7 +2844,7 @@ begin
   end
   else if (atomXdndPosition <> 0) and (msgType = atomXdndPosition) then
   begin
-    FXdndSourceWin := xcb_window_t(d0);
+    FXdndSourceWin := d0;
     rootX := Int16((d2 shr 16) and $FFFF);
     rootY := Int16(d2 and $FFFF);
     if not RootToWindowCoords(FConnection, FWindow, rootX, rootY, locX, locY) then
@@ -3238,19 +2856,13 @@ begin
     FXdndLastY := locY;
 
     curState := GCurrentKeyboardModifiers;
-    if Assigned(GScreen) then
+    if GHasScreen and X11QueryPointerSync(FConnection, GScreenRoot, qp) then
     begin
-      qpCookie := xcb_query_pointer(FConnection, GScreen^.root);
-      qpReply := xcb_query_pointer_reply(FConnection, qpCookie, nil);
-      if Assigned(qpReply) then
-      begin
-        curState := qpReply^.mask;
-        GCurrentKeyboardModifiers := curState;
-        c_free(qpReply);
-      end;
+      curState := qp.Mask;
+      GCurrentKeyboardModifiers := curState;
     end;
 
-    prefAction := AtomToXdndAction(xcb_atom_t(d4));
+    prefAction := AtomToXdndAction(d4);
     resAction := FT_DROP_ACTION_NONE;
     if Assigned(FOnDropOver) then
       resAction := Ord(DoDropOver(locX, locY, curState, TFtDropAction(prefAction)))
@@ -3259,12 +2871,12 @@ begin
 
     FXdndLastAction := resAction;
     if resAction <> FT_DROP_ACTION_NONE then
-      statusFlags := 1 or 2 // bit 0 = accept, bit 1 = want further XdndPosition inside rectangle
+      statusFlags := 1 or 2
     else
       statusFlags := 2;
 
     SendXdndClientMessage(FConnection, FXdndSourceWin, atomXdndStatus,
-                          UInt32(FWindow), statusFlags, 0, 0,
+                          FWindow, statusFlags, 0, 0,
                           UInt32(XdndActionToAtom(resAction)));
   end
   else if (atomXdndLeave <> 0) and (msgType = atomXdndLeave) then
@@ -3276,27 +2888,21 @@ begin
   end
   else if (atomXdndDrop <> 0) and (msgType = atomXdndDrop) then
   begin
-    FXdndSourceWin := xcb_window_t(d0);
+    FXdndSourceWin := d0;
     if (FXdndLastAction = FT_DROP_ACTION_NONE) then
     begin
       SendXdndClientMessage(FConnection, FXdndSourceWin, atomXdndFinished,
-                            UInt32(FWindow), 0, 0, 0, 0);
+                            FWindow, 0, 0, 0, 0);
       DoDropLeave();
       FXdndSourceWin := 0;
       Exit;
     end;
 
     curState := GCurrentKeyboardModifiers;
-    if Assigned(GScreen) then
+    if GHasScreen and X11QueryPointerSync(FConnection, GScreenRoot, qp) then
     begin
-      qpCookie := xcb_query_pointer(FConnection, GScreen^.root);
-      qpReply := xcb_query_pointer_reply(FConnection, qpCookie, nil);
-      if Assigned(qpReply) then
-      begin
-        curState := qpReply^.mask;
-        GCurrentKeyboardModifiers := curState;
-        c_free(qpReply);
-      end;
+      curState := qp.Mask;
+      GCurrentKeyboardModifiers := curState;
     end;
 
     targetAtom := 0;
@@ -3330,111 +2936,89 @@ begin
     FXdndDropMime := mime;
     FXdndDropTargetAtom := targetAtom;
 
-    xcb_delete_property(FConnection, FWindow, atomXdndSelection);
+    X11DeleteProperty(FConnection, FWindow, atomXdndSelection);
     if d2 = 0 then
-      d2 := XCB_CURRENT_TIME;
-    xcb_convert_selection(FConnection, FWindow, atomXdndSelection, targetAtom, atomXdndSelection, d2);
-    xcb_flush(FConnection);
+      d2 := X11_CURRENT_TIME;
+    X11ConvertSelection(FConnection, FWindow, atomXdndSelection, targetAtom, atomXdndSelection, d2);
+    FConnection.Flush();
   end
   else if (atomXdndStatus <> 0) and (msgType = atomXdndStatus) then
   begin
-    if gXdndSrcActive and (xcb_window_t(d0) = gXdndSrcTargetWin) then
+    if gXdndSrcActive and (d0 = gXdndSrcTargetWin) then
     begin
       gXdndSrcAccepted := (d1 and 1) <> 0;
-      gXdndSrcAcceptedAction := AtomToXdndAction(xcb_atom_t(d4));
+      gXdndSrcAcceptedAction := AtomToXdndAction(d4);
     end;
   end
   else if (atomXdndFinished <> 0) and (msgType = atomXdndFinished) then
   begin
     gXdndSrcFinished := True;
     gXdndSrcFinishedSuccess := (d1 and 1) <> 0;
-    gXdndSrcFinishedAction := AtomToXdndAction(xcb_atom_t(d2));
+    gXdndSrcFinishedAction := AtomToXdndAction(d2);
   end;
 end;
 
-procedure TFtX11Window.HandleXdndSelectionRequest(req: Pxcb_selection_request_event_t);
+procedure TFtX11Window.HandleXdndSelectionRequest(const req: TX11Event);
 var
-  resp: xcb_selection_notify_event_t;
-  targets: array[0..4] of xcb_atom_t;
+  targets: array[0..4] of UInt32;
   sendText: string;
+  outProp: UInt32;
 begin
-  FillByte(resp, SizeOf(resp), 0);
-  resp.response_type := XCB_SELECTION_NOTIFY;
-  resp.time := req^.time;
-  resp.requestor := req^.requestor;
-  resp.selection := req^.selection;
-  resp.target := req^.target;
-  resp.property_ := 0;
+  outProp := 0;
 
-  if (req^.target = atomTargets) and (atomTargets <> 0) then
+  if (req.Target = atomTargets) and (atomTargets <> 0) then
   begin
     targets[0] := atomTargets;
     targets[1] := atomUriList;
     targets[2] := atomTextPlainUtf8;
     targets[3] := atomUTF8String;
     targets[4] := atomTextPlain;
-    xcb_change_property(FConnection, XCB_PROP_MODE_REPLACE, req^.requestor,
-                        req^.property_, XCB_ATOM_ATOM, 32, 5, @targets[0]);
-    resp.property_ := req^.property_;
+    X11ChangeProperty(FConnection, req.Requestor, req.PropertyAtom, X11_ATOM_ATOM, 32, @targets[0], 5);
+    outProp := req.PropertyAtom;
   end
-  else if ((atomUriList <> 0) and (req^.target = atomUriList)) or
-          ((atomUTF8String <> 0) and (req^.target = atomUTF8String)) or
-          ((atomTextPlain <> 0) and (req^.target = atomTextPlain)) or
-          ((atomTextPlainUtf8 <> 0) and (req^.target = atomTextPlainUtf8)) or
-          (req^.target = XCB_ATOM_STRING) then
+  else if ((atomUriList <> 0) and (req.Target = atomUriList)) or
+          ((atomUTF8String <> 0) and (req.Target = atomUTF8String)) or
+          ((atomTextPlain <> 0) and (req.Target = atomTextPlain)) or
+          ((atomTextPlainUtf8 <> 0) and (req.Target = atomTextPlainUtf8)) or
+          (req.Target = X11_ATOM_STRING) then
   begin
-    if (atomUriList <> 0) and (req^.target = atomUriList) then
+    if (atomUriList <> 0) and (req.Target = atomUriList) then
       sendText := gXdndSrcUris
     else
       sendText := gXdndSrcText;
 
     if Length(sendText) > 0 then
-      xcb_change_property(FConnection, XCB_PROP_MODE_REPLACE, req^.requestor,
-                          req^.property_, req^.target, 8, Length(sendText), PChar(sendText))
+      X11ChangeProperty(FConnection, req.Requestor, req.PropertyAtom, req.Target, 8,
+        PByte(PChar(sendText)), UInt32(Length(sendText)))
     else
-      xcb_change_property(FConnection, XCB_PROP_MODE_REPLACE, req^.requestor,
-                          req^.property_, req^.target, 8, 0, nil);
-    resp.property_ := req^.property_;
+      X11ChangeProperty(FConnection, req.Requestor, req.PropertyAtom, req.Target, 8, nil, 0);
+    outProp := req.PropertyAtom;
   end;
 
-  xcb_send_event(FConnection, 0, req^.requestor, 0, PChar(@resp));
-  xcb_flush(FConnection);
+  X11SendSelectionNotify(FConnection, req.Requestor, req.Selection, req.Target, outProp, req.Time);
+  FConnection.Flush();
 end;
 
-procedure TFtX11Window.HandleXdndSelectionNotify(sn: Pxcb_selection_notify_event_t);
+procedure TFtX11Window.HandleXdndSelectionNotify(const sn: TX11Event);
 var
-  propCookie: xcb_get_property_cookie_t;
-  propReply: Pxcb_get_property_reply_t;
-  propLen: Int32;
-  propData: Pointer;
+  prop: TX11PropertyData;
   payload: string;
-  acceptedRes: cint32;
-  srcWin: xcb_window_t;
+  acceptedRes: Int32;
+  srcWin: UInt32;
   dropAct: Int32;
 begin
-  if (not FXdndDropPending) or (sn^.selection <> atomXdndSelection) then Exit;
+  if (not FXdndDropPending) or (sn.Selection <> atomXdndSelection) then Exit;
   FXdndDropPending := False;
   srcWin := FXdndSourceWin;
   dropAct := FXdndDropAction;
   FXdndSourceWin := 0;
 
   payload := '';
-  if sn^.property_ <> 0 then
+  if sn.PropertyAtom <> 0 then
   begin
-    propCookie := xcb_get_property(FConnection, 1, FWindow, sn^.property_,
-                                   XCB_GET_PROPERTY_TYPE_ANY, 0, 1024 * 1024);
-    propReply := xcb_get_property_reply(FConnection, propCookie, nil);
-    if Assigned(propReply) then
-    begin
-      propLen := xcb_get_property_value_length(propReply);
-      propData := xcb_get_property_value(propReply);
-      if (propLen > 0) and Assigned(propData) then
-      begin
-        SetLength(payload, propLen);
-        Move(PByte(propData)^, PByte(PChar(payload))^, propLen);
-      end;
-      c_free(propReply);
-    end;
+    if X11GetPropertySync(FConnection, FWindow, sn.PropertyAtom, X11_ATOM_ANY, prop, True) and
+       (Length(prop.Data) > 0) then
+      payload := ReadStrBytes(prop.Data, 0, Length(prop.Data));
   end;
 
   acceptedRes := 0;
@@ -3451,32 +3035,29 @@ begin
   begin
     if acceptedRes <> 0 then
       SendXdndClientMessage(FConnection, srcWin, atomXdndFinished,
-                            UInt32(FWindow), 1, UInt32(XdndActionToAtom(dropAct)), 0, 0)
+                            FWindow, 1, UInt32(XdndActionToAtom(dropAct)), 0, 0)
     else
       SendXdndClientMessage(FConnection, srcWin, atomXdndFinished,
-                            UInt32(FWindow), 0, 0, 0, 0);
+                            FWindow, 0, 0, 0, 0);
   end;
 end;
 
 function TFtX11Window.BeginDragUris(const AUris: string; AAllowedActions: Int32): Int32;
 var
   mask: UInt16;
-  grabCookie: xcb_grab_pointer_cookie_t;
-  grabReply: Pxcb_grab_pointer_reply_t;
-  qpCookie: xcb_query_pointer_cookie_t;
-  qpReply: Pxcb_query_pointer_reply_t;
+  qp: TX11PointerQuery;
   paths: TXdndStringArray;
   plainBuf: string;
   i: Int32;
   lastRootX, lastRootY: Int32;
   lastMods: UInt32;
   curAction, sentAction: Int32;
-  targetWin: xcb_window_t;
+  targetWin: UInt32;
   waitStart: UInt64;
-  dragCursor: xcb_cursor_t;
+  dragCursor: UInt32;
 begin
   Result := FT_DROP_ACTION_NONE;
-  if (FConnection = nil) or (FWindow = 0) or not Assigned(GScreen) or (AUris = '') then Exit;
+  if (FConnection = nil) or (FWindow = 0) or (not GHasScreen) or (AUris = '') then Exit;
   if gXdndSrcActive then Exit;
 
   paths := FtXdndParseUriList(AUris);
@@ -3503,18 +3084,14 @@ begin
   gXdndSrcReleased := False;
   gXdndSrcCancelled := False;
 
-  xcb_set_selection_owner(FConnection, FWindow, atomXdndSelection, XCB_CURRENT_TIME);
+  X11SetSelectionOwner(FConnection, FWindow, atomXdndSelection, X11_CURRENT_TIME);
 
   dragCursor := GCursorMove;
   if dragCursor = 0 then dragCursor := GCursorHand;
-  mask := XCB_EVENT_MASK_BUTTON_RELEASE or XCB_EVENT_MASK_POINTER_MOTION;
-  grabCookie := xcb_grab_pointer(FConnection, 0, FWindow, mask,
-                                 XCB_GRAB_MODE_ASYNC, XCB_GRAB_MODE_ASYNC,
-                                 0, dragCursor, XCB_CURRENT_TIME);
-  grabReply := xcb_grab_pointer_reply(FConnection, grabCookie, nil);
-  if Assigned(grabReply) then
-    c_free(grabReply);
-  xcb_flush(FConnection);
+  mask := X11_EVENT_MASK_BUTTON_RELEASE or X11_EVENT_MASK_POINTER_MOTION;
+  X11GrabPointerSync(FConnection, FWindow, False, mask,
+    X11_GRAB_MODE_ASYNC, X11_GRAB_MODE_ASYNC, 0, dragCursor, X11_CURRENT_TIME);
+  FConnection.Flush();
 
   lastRootX := -99999;
   lastRootY := -99999;
@@ -3523,14 +3100,11 @@ begin
   gXdndCurRootX := 0;
   gXdndCurRootY := 0;
 
-  qpCookie := xcb_query_pointer(FConnection, GScreen^.root);
-  qpReply := xcb_query_pointer_reply(FConnection, qpCookie, nil);
-  if Assigned(qpReply) then
+  if X11QueryPointerSync(FConnection, GScreenRoot, qp) then
   begin
-    gXdndCurRootX := qpReply^.root_x;
-    gXdndCurRootY := qpReply^.root_y;
-    GCurrentKeyboardModifiers := qpReply^.mask;
-    c_free(qpReply);
+    gXdndCurRootX := qp.RootX;
+    gXdndCurRootY := qp.RootY;
+    GCurrentKeyboardModifiers := qp.Mask;
   end;
 
   try
@@ -3538,21 +3112,11 @@ begin
     begin
       FtBackendProcessEvents();
 
-      // Refresh live pointer coordinates & modifier state
-      qpCookie := xcb_query_pointer(FConnection, GScreen^.root);
-      qpReply := xcb_query_pointer_reply(FConnection, qpCookie, nil);
-      if Assigned(qpReply) then
+      if X11QueryPointerSync(FConnection, GScreenRoot, qp) then
       begin
-        gXdndCurRootX := qpReply^.root_x;
-        gXdndCurRootY := qpReply^.root_y;
-        GCurrentKeyboardModifiers := qpReply^.mask;
-        if (qpReply^.mask and ($100 or $200)) = 0 then
-        begin
-          // Mouse button was already released between polls
-          if (qpReply^.mask and $100) = 0 then
-            ; // let event drain below handle explicit release cleanly or rely on motion/release
-        end;
-        c_free(qpReply);
+        gXdndCurRootX := qp.RootX;
+        gXdndCurRootY := qp.RootY;
+        GCurrentKeyboardModifiers := qp.Mask;
       end;
 
       curAction := FtXdndResolveActionFromModifiers(GCurrentKeyboardModifiers,
@@ -3566,40 +3130,39 @@ begin
         lastMods := GCurrentKeyboardModifiers;
         sentAction := curAction;
 
-        targetWin := FindXdndTargetWindowAt(FConnection, GScreen^.root, lastRootX, lastRootY);
+        targetWin := FindXdndTargetWindowAt(FConnection, GScreenRoot, lastRootX, lastRootY);
         if targetWin <> gXdndSrcTargetWin then
         begin
           if gXdndSrcTargetWin <> 0 then
             SendXdndClientMessage(FConnection, gXdndSrcTargetWin, atomXdndLeave,
-                                  UInt32(FWindow), 0, 0, 0, 0);
+                                  FWindow, 0, 0, 0, 0);
           gXdndSrcTargetWin := targetWin;
           gXdndSrcAccepted := False;
           gXdndSrcAcceptedAction := FT_DROP_ACTION_NONE;
           if gXdndSrcTargetWin <> 0 then
             SendXdndClientMessage(FConnection, gXdndSrcTargetWin, atomXdndEnter,
-                                  UInt32(FWindow), (5 shl 24),
-                                  UInt32(atomUriList), UInt32(atomUTF8String), UInt32(atomTextPlain));
+                                  FWindow, (5 shl 24),
+                                  atomUriList, atomUTF8String, atomTextPlain);
         end;
 
         if gXdndSrcTargetWin <> 0 then
           SendXdndClientMessage(FConnection, gXdndSrcTargetWin, atomXdndPosition,
-                                UInt32(FWindow), 0,
+                                FWindow, 0,
                                 (UInt32(UInt16(Int16(lastRootX))) shl 16) or UInt32(UInt16(Int16(lastRootY))),
-                                XCB_CURRENT_TIME, UInt32(XdndActionToAtom(curAction)));
+                                X11_CURRENT_TIME, UInt32(XdndActionToAtom(curAction)));
       end;
 
       FtSleep(6);
     end;
 
-    // Release pointer grab BEFORE firing XdndDrop so Ask popup menu or dialogs can take focus/grab
-    xcb_ungrab_pointer(FConnection, XCB_CURRENT_TIME);
-    xcb_flush(FConnection);
+    X11UngrabPointer(FConnection, X11_CURRENT_TIME);
+    FConnection.Flush();
     FPressedWidget := nil;
 
     if (not gXdndSrcCancelled) and gXdndSrcAccepted and (gXdndSrcTargetWin <> 0) then
     begin
       SendXdndClientMessage(FConnection, gXdndSrcTargetWin, atomXdndDrop,
-                            UInt32(FWindow), 0, XCB_CURRENT_TIME, 0, 0);
+                            FWindow, 0, X11_CURRENT_TIME, 0, 0);
       waitStart := GetTickCount64();
       while (not gXdndSrcFinished) and (GetTickCount64() - waitStart < 1500) do
       begin
@@ -3617,10 +3180,10 @@ begin
     end
     else if gXdndSrcTargetWin <> 0 then
       SendXdndClientMessage(FConnection, gXdndSrcTargetWin, atomXdndLeave,
-                            UInt32(FWindow), 0, 0, 0, 0);
+                            FWindow, 0, 0, 0, 0);
   finally
-    xcb_ungrab_pointer(FConnection, XCB_CURRENT_TIME);
-    xcb_flush(FConnection);
+    X11UngrabPointer(FConnection, X11_CURRENT_TIME);
+    FConnection.Flush();
     gXdndSrcActive := False;
     gXdndSrcWindow := 0;
     gXdndSrcTargetWin := 0;
@@ -3629,8 +3192,19 @@ begin
   end;
 end;
 
-procedure TFtX11Window.HandleGenericEvent(Event: Pxcb_generic_event_t);
+procedure TFtX11Window.HandleGenericEvent(Event: PX11GenericEvent);
 var
+  raw: TX11Bytes;
+begin
+  if Event = nil then Exit;
+  SetLength(raw, 32);
+  Move(Event^, raw[0], 32);
+  HandleRawEvent(raw);
+end;
+
+procedure TFtX11Window.HandleRawEvent(const ARaw: TX11Bytes);
+var
+  ev: TX11Event;
   evType: Byte;
   Target: TFtWidget;
   walkW: TFtWidget;
@@ -3643,58 +3217,37 @@ var
   clickedIdx: Int32;
   wasSameItem: Boolean;
   wasOtherWin: Boolean;
-
-  ep: Pxcb_expose_event_t;
-  cp: Pxcb_configure_notify_event_t;
-  mp: Pxcb_motion_notify_event_t;
-  bp: Pxcb_button_press_event_t;
-  kp: Pxcb_key_press_event_t;
-  kr: Pxcb_key_release_event_t;
-  req: Pxcb_selection_request_event_t;
-  resp: xcb_selection_notify_event_t;
-  targets: array[0..4] of xcb_atom_t;
+  targets: array[0..4] of UInt32;
   sendText: string;
-  sc: Pxcb_selection_clear_event_t;
-  cm: Pxcb_client_message_event_t;
-  prop: Pxcb_property_notify_event_t;
-  stackVal: UInt32;
+  outProp: UInt32;
 begin
-  if Event = nil then Exit;
-  evType := Event^.response_type and $7F;
+  if Length(ARaw) < 32 then Exit;
+  ev := X11DecodeEvent(GShmInfo, ARaw);
+  evType := ev.RawType;
 
   case evType of
-    XCB_EXPOSE:
-    begin
-      ep := Pxcb_expose_event_t(Event);
-      InvalidateRect(ep^.x, ep^.y, ep^.width, ep^.height);
-    end;
+    X11_EV_EXPOSE:
+      InvalidateRect(ev.X, ev.Y, ev.Width, ev.Height);
 
-    XCB_CONFIGURE_NOTIFY:
+    X11_EV_CONFIGURE_NOTIFY:
     begin
-      cp := Pxcb_configure_notify_event_t(Event);
-      FPendingResizeW := cp^.width;
-      FPendingResizeH := cp^.height;
+      FPendingResizeW := ev.Width;
+      FPendingResizeH := ev.Height;
       FHasPendingResize := True;
-      X := cp^.x;
-      Y := cp^.y;
+      X := ev.X;
+      Y := ev.Y;
       FLastConfigureTime := GetTickCount64();
     end;
 
-    XCB_MAP_NOTIFY:
+    X11_EV_MAP_NOTIFY:
     begin
       if FExtendedClientArea then
         QueryControlsInset();
       if FWindowType = ftwtDesktop then
-      begin
-        stackVal := XCB_STACK_MODE_BELOW;
-        xcb_configure_window(FConnection, FWindow, XCB_CONFIG_WINDOW_STACK_MODE, @stackVal);
-      end
+        X11ConfigureWindow(FConnection, FWindow, X11_CONFIG_STACK_MODE, [X11_STACK_BELOW])
       else if FIsModal or (FWindowType in [ftwtDialog, ftwtPopupMenu, ftwtDropdownMenu, ftwtUtility]) then
         BringToFront();
 
-      // The popup grab was requested before this window was viewable, which is what
-      // happens for any window a WM maps on the client's behalf. Now that it is mapped,
-      // take it, so the popup can be dismissed by a click outside.
       if FPopupGrabPending then
       begin
         if TryGrabPopupInput() then
@@ -3705,42 +3258,38 @@ begin
       end;
     end;
 
-    XCB_MOTION_NOTIFY:
+    X11_EV_MOTION_NOTIFY:
     begin
-      mp := Pxcb_motion_notify_event_t(Event);
-      GCurrentKeyboardModifiers := mp^.state;
+      GCurrentKeyboardModifiers := ev.State;
       if gXdndSrcActive then
       begin
-        gXdndCurRootX := mp^.root_x;
-        gXdndCurRootY := mp^.root_y;
+        gXdndCurRootX := ev.RootX;
+        gXdndCurRootY := ev.RootY;
         Exit;
       end;
       if PopupMenuChildOf(Self) <> nil then
-        PopupMenuChildOf(Self).MouseMove(mp^.event_x, mp^.event_y)
+        PopupMenuChildOf(Self).MouseMove(ev.X, ev.Y)
       else if Assigned(GGrabbedPopup) and Assigned(FMainMenu) and
               (TFtMainMenu(FMainMenu).ActiveIndex >= 0) and
-              (FMainMenu.HitTest(mp^.event_x, mp^.event_y) <> nil) then
+              (FMainMenu.HitTest(ev.X, ev.Y) <> nil) then
       begin
-        FMainMenu.MouseMove(mp^.event_x, mp^.event_y);
+        FMainMenu.MouseMove(ev.X, ev.Y);
       end
       else if Assigned(FPressedWidget) then
       begin
-        FPressedWidget.MouseMove(mp^.event_x, mp^.event_y);
+        FPressedWidget.MouseMove(ev.X, ev.Y);
         UpdateCursor();
       end
       else
       begin
-        Target := HitTest(mp^.event_x, mp^.event_y);
-        if Target = Self then
-          Target := nil;
+        Target := HitTest(ev.X, ev.Y);
+        if Target = Self then Target := nil;
 
         if Target <> FHoverWidget then
         begin
-          if Assigned(FHoverWidget) then
-            FHoverWidget.MouseLeave();
+          if Assigned(FHoverWidget) then FHoverWidget.MouseLeave();
           FHoverWidget := Target;
-          if Assigned(FHoverWidget) then
-            FHoverWidget.MouseEnter();
+          if Assigned(FHoverWidget) then FHoverWidget.MouseEnter();
           UpdateCursor();
         end;
         if Assigned(Target) then
@@ -3751,20 +3300,20 @@ begin
             walkW.NotifyPointerActivity();
             walkW := walkW.Parent;
           end;
-          Target.MouseMove(mp^.event_x, mp^.event_y);
+          Target.MouseMove(ev.X, ev.Y);
           UpdateCursor();
         end
         else
         begin
           Self.NotifyPointerActivity();
-          Self.MouseMove(mp^.event_x, mp^.event_y);
+          Self.MouseMove(ev.X, ev.Y);
           UpdateCursor();
         end;
-        HandleHintMotion(Self, Target, mp^.root_x, mp^.root_y);
+        HandleHintMotion(Self, Target, ev.RootX, ev.RootY);
       end;
     end;
 
-    XCB_LEAVE_NOTIFY:
+    X11_EV_LEAVE_NOTIFY:
     begin
       FtHideHint();
       GHintTargetWidget := nil;
@@ -3777,121 +3326,104 @@ begin
       end;
     end;
 
-    XCB_BUTTON_PRESS:
+    X11_EV_BUTTON_PRESS:
     begin
       FtHideHint();
       GHintHoverStartMs := 0;
-      bp := Pxcb_button_press_event_t(Event);
-      GCurrentKeyboardModifiers := bp^.state;
-      // A popup that is not a menu still has to close when the user clicks away from it.
-      // Its grab reports that click here with coordinates outside the window, which is
-      // the only place the toolkit can notice it.
+      GCurrentKeyboardModifiers := ev.State;
       if Assigned(GGrabbedPopupWindow()) and
          ((Self <> GGrabbedPopupWindow()) or
-          (bp^.event_x < 0) or (bp^.event_x >= Width) or
-          (bp^.event_y < 0) or (bp^.event_y >= Height)) then
+          (ev.X < 0) or (ev.X >= Width) or
+          (ev.Y < 0) or (ev.Y >= Height)) then
       begin
         wasOtherWin := (Self <> GGrabbedPopupWindow());
         DismissGrabbedPopup();
         if wasOtherWin then
         begin
-          Target := HitTest(bp^.event_x, bp^.event_y);
-          if Target = Self then
-            Target := nil;
+          Target := HitTest(ev.X, ev.Y);
+          if Target = Self then Target := nil;
           focusTarget := FindFocusableWidget(Target);
-          if Assigned(focusTarget) then
-            SetFocusedWidget(focusTarget);
+          if Assigned(focusTarget) then SetFocusedWidget(focusTarget);
           if Assigned(Target) then
           begin
             FPressedWidget := Target;
-            Target.MouseDown(bp^.event_x, bp^.event_y, bp^.detail);
+            Target.MouseDown(ev.X, ev.Y, ev.Detail);
           end;
         end;
       end
       else if PopupMenuChildOf(Self) <> nil then
       begin
         menuChild := PopupMenuChildOf(Self);
-        if (bp^.event_x < 0) or (bp^.event_x >= Width) or
-           (bp^.event_y < 0) or (bp^.event_y >= Height) then
+        if (ev.X < 0) or (ev.X >= Width) or (ev.Y < 0) or (ev.Y >= Height) then
           DismissGrabbedPopup()
         else
         begin
           FPressedWidget := menuChild;
-          menuChild.MouseDown(bp^.event_x, bp^.event_y, bp^.detail);
+          menuChild.MouseDown(ev.X, ev.Y, ev.Detail);
         end;
       end
       else if Assigned(GGrabbedPopup) then
       begin
-        if Assigned(FMainMenu) and (FMainMenu.HitTest(bp^.event_x, bp^.event_y) <> nil) then
+        if Assigned(FMainMenu) and (FMainMenu.HitTest(ev.X, ev.Y) <> nil) then
         begin
-          clickedIdx := TFtMainMenu(FMainMenu).ItemAt(bp^.event_x, bp^.event_y);
+          clickedIdx := TFtMainMenu(FMainMenu).ItemAt(ev.X, ev.Y);
           wasSameItem := (TFtMainMenu(FMainMenu).ActiveIndex >= 0) and (clickedIdx = TFtMainMenu(FMainMenu).ActiveIndex);
 
           TFtContextMenu(GGrabbedPopup).DismissAll();
 
-          if (bp^.detail = 1) and (clickedIdx >= 0) and not wasSameItem then
+          if (ev.Detail = 1) and (clickedIdx >= 0) and not wasSameItem then
           begin
             FPressedWidget := FMainMenu;
-            FMainMenu.MouseDown(bp^.event_x, bp^.event_y, bp^.detail);
+            FMainMenu.MouseDown(ev.X, ev.Y, ev.Detail);
           end;
         end
         else
         begin
           TFtContextMenu(GGrabbedPopup).DismissAll();
-          if bp^.detail = 3 then
+          if ev.Detail = 3 then
           begin
-            Target := HitTest(bp^.event_x, bp^.event_y);
-            if Target = Self then
-              Target := nil;
+            Target := HitTest(ev.X, ev.Y);
+            if Target = Self then Target := nil;
             focusTarget := FindFocusableWidget(Target);
-            if Assigned(focusTarget) then
-              SetFocusedWidget(focusTarget);
-            if Assigned(Target) then
-              Target.MouseDown(bp^.event_x, bp^.event_y, bp^.detail);
+            if Assigned(focusTarget) then SetFocusedWidget(focusTarget);
+            if Assigned(Target) then Target.MouseDown(ev.X, ev.Y, ev.Detail);
 
             ctxWidget := Target;
             while Assigned(ctxWidget) and (ctxWidget.ContextMenu = nil) do
               ctxWidget := ctxWidget.Parent;
 
             if Assigned(ctxWidget) and Assigned(ctxWidget.ContextMenu) then
-              TFtContextMenu(ctxWidget.ContextMenu).Popup(bp^.root_x, bp^.root_y)
+              TFtContextMenu(ctxWidget.ContextMenu).Popup(ev.RootX, ev.RootY)
             else if Assigned(FContextMenu) then
-              TFtContextMenu(FContextMenu).Popup(bp^.root_x, bp^.root_y);
+              TFtContextMenu(FContextMenu).Popup(ev.RootX, ev.RootY);
           end;
         end;
       end
-      else if bp^.detail = 3 then
+      else if ev.Detail = 3 then
       begin
-        Target := HitTest(bp^.event_x, bp^.event_y);
-        if Target = Self then
-          Target := nil;
+        Target := HitTest(ev.X, ev.Y);
+        if Target = Self then Target := nil;
         focusTarget := FindFocusableWidget(Target);
-        if Assigned(focusTarget) then
-          SetFocusedWidget(focusTarget);
-        if Assigned(Target) then
-          Target.MouseDown(bp^.event_x, bp^.event_y, bp^.detail);
+        if Assigned(focusTarget) then SetFocusedWidget(focusTarget);
+        if Assigned(Target) then Target.MouseDown(ev.X, ev.Y, ev.Detail);
 
         ctxWidget := Target;
         while Assigned(ctxWidget) and (ctxWidget.ContextMenu = nil) do
           ctxWidget := ctxWidget.Parent;
 
         if Assigned(ctxWidget) and Assigned(ctxWidget.ContextMenu) then
-          TFtContextMenu(ctxWidget.ContextMenu).Popup(bp^.root_x, bp^.root_y)
+          TFtContextMenu(ctxWidget.ContextMenu).Popup(ev.RootX, ev.RootY)
         else if Assigned(FContextMenu) then
-          TFtContextMenu(FContextMenu).Popup(bp^.root_x, bp^.root_y);
+          TFtContextMenu(FContextMenu).Popup(ev.RootX, ev.RootY);
       end
       else
       begin
-        Target := HitTest(bp^.event_x, bp^.event_y);
-        if Width < 400 then
-        begin
-        end;
-        if Target = Self then
-          Target := nil;
-        if not (bp^.detail in [4, 5, 6, 7]) then
+        Target := HitTest(ev.X, ev.Y);
+        if Target = Self then Target := nil;
+        if not (ev.Detail in [4, 5, 6, 7]) then
         begin
           if (FWindowType in [ftwtNormal, ftwtDialog]) and (FConnection <> nil) then
-            xcb_set_input_focus(FConnection, XCB_INPUT_FOCUS_POINTER_ROOT, FWindow, bp^.time);
+            X11SetInputFocus(FConnection, FWindow, X11_INPUT_FOCUS_PTR_ROOT, ev.Time);
 
           focusTarget := FindFocusableWidget(Target);
           if not Assigned(focusTarget) then
@@ -3908,61 +3440,56 @@ begin
         end;
         UpdateCursor();
         if Assigned(Target) then
-          Target.MouseDown(bp^.event_x, bp^.event_y, bp^.detail)
+          Target.MouseDown(ev.X, ev.Y, ev.Detail)
         else
-          Self.MouseDown(bp^.event_x, bp^.event_y, bp^.detail);
+          Self.MouseDown(ev.X, ev.Y, ev.Detail);
       end;
     end;
 
-    XCB_BUTTON_RELEASE:
+    X11_EV_BUTTON_RELEASE:
     begin
-      bp := Pxcb_button_release_event_t(Event);
-      GCurrentKeyboardModifiers := bp^.state;
+      GCurrentKeyboardModifiers := ev.State;
       if gXdndSrcActive then
       begin
-        if (bp^.detail = 1) or (bp^.detail = 2) then
+        if (ev.Detail = 1) or (ev.Detail = 2) then
           gXdndSrcReleased := True;
         Exit;
       end;
       if PopupMenuChildOf(Self) <> nil then
       begin
         menuChild := PopupMenuChildOf(Self);
-        menuChild.MouseUp(bp^.event_x, bp^.event_y, bp^.detail);
+        menuChild.MouseUp(ev.X, ev.Y, ev.Detail);
         menuChild.Click();
         FPressedWidget := nil;
         UpdateCursor();
       end
       else
       begin
-        Target := HitTest(bp^.event_x, bp^.event_y);
-        if Target = Self then
-          Target := nil;
+        Target := HitTest(ev.X, ev.Y);
+        if Target = Self then Target := nil;
         if Assigned(FPressedWidget) then
         begin
-          FPressedWidget.MouseUp(bp^.event_x, bp^.event_y, bp^.detail);
-          if Target = FPressedWidget then
-            FPressedWidget.Click();
+          FPressedWidget.MouseUp(ev.X, ev.Y, ev.Detail);
+          if Target = FPressedWidget then FPressedWidget.Click();
           FPressedWidget := nil;
           UpdateCursor();
         end
         else if Assigned(Target) then
-          Target.MouseUp(bp^.event_x, bp^.event_y, bp^.detail)
+          Target.MouseUp(ev.X, ev.Y, ev.Detail)
         else
-          Self.MouseUp(bp^.event_x, bp^.event_y, bp^.detail);
+          Self.MouseUp(ev.X, ev.Y, ev.Detail);
       end;
     end;
 
-    XCB_KEY_PRESS:
+    X11_EV_KEY_PRESS:
     begin
       FtHideHint();
       GHintHoverStartMs := 0;
-      kp := Pxcb_key_press_event_t(Event);
-      GCurrentKeyboardModifiers := kp^.state;
-      keysym := LookupKeySym(kp^.detail, kp^.state);
+      GCurrentKeyboardModifiers := ev.State;
+      keysym := LookupKeySym(ev.Detail, ev.State);
       if gXdndSrcActive then
       begin
-        if keysym = XK_Escape then
-          gXdndSrcCancelled := True;
+        if keysym = XK_Escape then gXdndSrcCancelled := True;
         Exit;
       end;
       strUtf8 := KeySymToUtf8(keysym);
@@ -3974,144 +3501,114 @@ begin
           navPop := navPop.ActiveSubMenu;
 
         case keysym of
-          XK_Escape:
-            TFtContextMenu(GGrabbedPopup).DismissAll();
-          XK_Down:
-            navPop.SelectNext();
-          XK_Up:
-            navPop.SelectPrev();
+          XK_Escape: TFtContextMenu(GGrabbedPopup).DismissAll();
+          XK_Down:   navPop.SelectNext();
+          XK_Up:     navPop.SelectPrev();
           XK_Right:
-          begin
             if (navPop.HoverIndex >= 0) and (navPop.HoverIndex < navPop.Items.Count) and
                TFtMenuItem(navPop.Items[navPop.HoverIndex]).HasSubMenu() then
               navPop.ActivateSelected();
-          end;
           XK_Left:
-          begin
             if Assigned(navPop.ParentPopupMenu) then
             begin
               navPop.Close();
               if Assigned(navPop.ParentPopupMenu) then
                 navPop.ParentPopupMenu.Invalidate();
             end;
-          end;
           XK_Return, XK_KP_Enter:
-          begin
             navPop.ActivateSelected();
-          end;
         end;
       end
       else if (keysym = XK_Escape) and Assigned(GGrabbedPopupWindow()) then
         DismissGrabbedPopup()
       else if ((keysym = XK_Tab) or (keysym = XK_ISO_Left_Tab)) and
-              ((kp^.state and FT_KEY_MOD_CONTROL) = 0) and
-              ((kp^.state and FT_KEY_MOD_ALT) = 0) then
+              ((ev.State and FT_KEY_MOD_CONTROL) = 0) and
+              ((ev.State and FT_KEY_MOD_ALT) = 0) then
       begin
-        { Widgets such as terminal or code editors consume Tab themselves. }
         if Assigned(FFocusedWidget) and FFocusedWidget.AcceptsTab then
-          FFocusedWidget.KeyDown(keysym, kp^.state, strUtf8)
+          FFocusedWidget.KeyDown(keysym, ev.State, strUtf8)
         else
-          FocusNext((keysym = XK_ISO_Left_Tab) or ((kp^.state and 1) <> 0));
+          FocusNext((keysym = XK_ISO_Left_Tab) or ((ev.State and 1) <> 0));
       end
       else if (keysym = XK_Escape) and (FWindowType = ftwtDialog) and FIsModal then
-      begin
-        Close();
-      end
+        Close()
       else
       begin
         if Assigned(FFocusedWidget) then
-          FFocusedWidget.KeyDown(keysym, kp^.state, strUtf8);
-        Self.KeyDown(keysym, kp^.state, strUtf8);
+          FFocusedWidget.KeyDown(keysym, ev.State, strUtf8);
+        Self.KeyDown(keysym, ev.State, strUtf8);
       end;
     end;
 
-    XCB_KEY_RELEASE:
+    X11_EV_KEY_RELEASE:
     begin
-      kr := Pxcb_key_release_event_t(Event);
-      GCurrentKeyboardModifiers := kr^.state;
-      keysym := LookupKeySym(kr^.detail, kr^.state);
+      GCurrentKeyboardModifiers := ev.State;
+      keysym := LookupKeySym(ev.Detail, ev.State);
       if Assigned(FFocusedWidget) then
-        FFocusedWidget.KeyUp(keysym, kr^.state);
-      Self.KeyUp(keysym, kr^.state);
+        FFocusedWidget.KeyUp(keysym, ev.State);
+      Self.KeyUp(keysym, ev.State);
     end;
 
-    XCB_SELECTION_REQUEST:
+    X11_EV_SELECTION_REQUEST:
     begin
-      req := Pxcb_selection_request_event_t(Event);
-      if (atomXdndSelection <> 0) and (req^.selection = atomXdndSelection) then
+      if (atomXdndSelection <> 0) and (ev.Selection = atomXdndSelection) then
       begin
-        HandleXdndSelectionRequest(req);
+        HandleXdndSelectionRequest(ev);
         Exit;
       end;
-      FillByte(resp, SizeOf(resp), 0);
-      resp.response_type := XCB_SELECTION_NOTIFY;
-      resp.time := req^.time;
-      resp.requestor := req^.requestor;
-      resp.selection := req^.selection;
-      resp.target := req^.target;
-      resp.property_ := 0;
+      outProp := 0;
 
-      if (req^.target = atomTargets) and (atomTargets <> 0) then
+      if (ev.Target = atomTargets) and (atomTargets <> 0) then
       begin
         targets[0] := atomTargets;
         targets[1] := atomUTF8String;
-        targets[2] := XCB_ATOM_STRING;
+        targets[2] := X11_ATOM_STRING;
         targets[3] := atomGnomeCopiedFiles;
         targets[4] := atomUriList;
-        xcb_change_property(FConnection, XCB_PROP_MODE_REPLACE, req^.requestor,
-                            req^.property_, XCB_ATOM_ATOM, 32, 5, @targets[0]);
-        resp.property_ := req^.property_;
+        X11ChangeProperty(FConnection, ev.Requestor, ev.PropertyAtom, X11_ATOM_ATOM, 32, @targets[0], 5);
+        outProp := ev.PropertyAtom;
       end
-      else if (req^.target = atomUTF8String) or (req^.target = XCB_ATOM_STRING) or
-              ((atomGnomeCopiedFiles <> 0) and (req^.target = atomGnomeCopiedFiles)) or
-              ((atomUriList <> 0) and (req^.target = atomUriList)) then
+      else if (ev.Target = atomUTF8String) or (ev.Target = X11_ATOM_STRING) or
+              ((atomGnomeCopiedFiles <> 0) and (ev.Target = atomGnomeCopiedFiles)) or
+              ((atomUriList <> 0) and (ev.Target = atomUriList)) then
       begin
-        if req^.selection = 1 then
+        if ev.Selection = X11_ATOM_PRIMARY then
           sendText := gPrimarySelectionText
         else
           sendText := gClipboardText;
 
         if Length(sendText) > 0 then
-          xcb_change_property(FConnection, XCB_PROP_MODE_REPLACE, req^.requestor,
-                              req^.property_, req^.target, 8, Length(sendText), PChar(sendText))
+          X11ChangeProperty(FConnection, ev.Requestor, ev.PropertyAtom, ev.Target, 8,
+            PByte(PChar(sendText)), UInt32(Length(sendText)))
         else
-          xcb_change_property(FConnection, XCB_PROP_MODE_REPLACE, req^.requestor,
-                              req^.property_, req^.target, 8, 0, nil);
-        resp.property_ := req^.property_;
+          X11ChangeProperty(FConnection, ev.Requestor, ev.PropertyAtom, ev.Target, 8, nil, 0);
+        outProp := ev.PropertyAtom;
       end;
 
-      xcb_send_event(FConnection, 0, req^.requestor, 0, PChar(@resp));
-      xcb_flush(FConnection);
+      X11SendSelectionNotify(FConnection, ev.Requestor, ev.Selection, ev.Target, outProp, ev.Time);
+      FConnection.Flush();
     end;
 
-    XCB_SELECTION_CLEAR:
+    X11_EV_SELECTION_CLEAR:
     begin
-      sc := Pxcb_selection_clear_event_t(Event);
-      if sc^.selection = 1 then
+      if ev.Selection = X11_ATOM_PRIMARY then
       begin
         gPrimarySelectionText := '';
         if Assigned(gOnPrimarySelectionLost) then
           gOnPrimarySelectionLost();
       end
-      else if (atomClipboard <> 0) and (sc^.selection = atomClipboard) then
-      begin
+      else if (atomClipboard <> 0) and (ev.Selection = atomClipboard) then
         gClipboardText := '';
-      end;
     end;
 
-    XCB_SELECTION_NOTIFY:
-    begin
-      HandleXdndSelectionNotify(Pxcb_selection_notify_event_t(Event));
-    end;
+    X11_EV_SELECTION_NOTIFY:
+      HandleXdndSelectionNotify(ev);
 
-    XCB_CLIENT_MESSAGE:
+    X11_EV_CLIENT_MESSAGE:
     begin
-      cm := Pxcb_client_message_event_t(Event);
-      if (cm^.format = 32) and (PCardinal(@cm^.data.raw[0])^ = atomWMDeleteWindow) then
+      if (ev.Detail = 32) and (ev.Data32[0] = atomWMDeleteWindow) then
       begin
-        if not DoClose() then
-          Exit;
-
+        if not DoClose() then Exit;
         if FWindowType in [ftwtNormal, ftwtDialog] then
         begin
           Close();
@@ -4121,15 +3618,13 @@ begin
         else
           Hide();
       end
-      else if (cm^.format = 32) and (PCardinal(@cm^.data.raw[0])^ = atomWMTakeFocus) then
-      begin
-        xcb_set_input_focus(FConnection, XCB_INPUT_FOCUS_POINTER_ROOT, FWindow, PCardinal(@cm^.data.raw[4])^);
-      end
+      else if (ev.Detail = 32) and (ev.Data32[0] = atomWMTakeFocus) then
+        X11SetInputFocus(FConnection, FWindow, X11_INPUT_FOCUS_PTR_ROOT, ev.Data32[1])
       else
-        HandleXdndClientMessage(cm);
+        HandleXdndClientMessage(ev);
     end;
 
-    XCB_DESTROY_NOTIFY:
+    X11_EV_DESTROY_NOTIFY:
     begin
       if FWindowType in [ftwtNormal, ftwtDialog, ftwtUtility, ftwtDock, ftwtDesktop] then
       begin
@@ -4138,10 +3633,9 @@ begin
       end;
     end;
 
-    XCB_PROPERTY_NOTIFY:
+    X11_EV_PROPERTY_NOTIFY:
     begin
-      prop := Pxcb_property_notify_event_t(Event);
-      if (prop^.atom = atomNetWmWindowControlsInset) and (atomNetWmWindowControlsInset <> 0) then
+      if (ev.Atom = atomNetWmWindowControlsInset) and (atomNetWmWindowControlsInset <> 0) then
         QueryControlsInset();
     end;
   end;

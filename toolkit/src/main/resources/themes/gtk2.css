@@ -54,6 +54,11 @@ switch:checked {
     border-color: #386088;
 }
 
+switch:disabled {
+    color: #888888;
+    opacity: 0.6;
+}
+
 label {
     color: #1f1f1f;
 }
@@ -140,6 +145,11 @@ switch.dark:checked {
     border-color: #386088;
 }
 
+switch.dark:disabled {
+    color: #7a7a7a;
+    opacity: 0.6;
+}
+
 label.dark {
     color: #eaeaea;
 }
@@ -189,6 +199,11 @@ checkbox:checked, radio:checked {
     border-color: #386088;
 }
 
+checkbox:disabled, radio:disabled {
+    color: #888888;
+    opacity: 0.6;
+}
+
 checkbox.dark, radio.dark {
     background-color: #242424;
     border-color: #404040;
@@ -198,6 +213,11 @@ checkbox.dark, radio.dark {
 checkbox.dark:checked, radio.dark:checked {
     background-color: #4a6e9b;
     border-color: #386088;
+}
+
+checkbox.dark:disabled, radio.dark:disabled {
+    color: #7a7a7a;
+    opacity: 0.6;
 }
 
 combobox {

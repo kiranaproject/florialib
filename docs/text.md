@@ -1,9 +1,10 @@
-# Floria.Unicode.BiDi & Floria.Text.HarfBuzz — Text Layout & Shaping Subsystem
+# Floria.Unicode.BiDi, Pure Font Engine & Floria.Text.HarfBuzz — Text Layout & Shaping Subsystem
 
 ## 1. Overview & Architecture
 
-The text subsystem in `florialib` provides internationalized text layout and OpenType glyph shaping:
+The text subsystem in `florialib` provides internationalized text layout, glyph rasterization, and OpenType glyph shaping:
 - **`Floria.Unicode.BiDi`**: Pure Pascal implementation of the Unicode Bidirectional Algorithm (**UAX #9**).
+- **`Floria.Font.*`**: Pure Object Pascal sfnt/TrueType/CFF font engine, analytic glyph rasterizer, and color bitmap parser with no FreeType dependency.
 - **`Floria.Text.HarfBuzz`**: Dynamic binding and shaper engine powered by **HarfBuzz** (`libharfbuzz.so.0`), with zero hard binary dependencies and automatic fallback.
 
 ```
@@ -170,7 +171,25 @@ end;
 - **Hit-Testing & Selection**:
   - `GetPositionForOffset(X, Y)`: Returns precise text cluster index for caret placement.
   - `GetRectsForRange(Start, End)`: Generates contiguous multi-line bounding rectangles for mouse-drag selection highlighting.
-- **Color Emoji**: `Floria.Text.Emoji` loads CBDT/CBLC and PNG color-bitmap strikes from system emoji fonts via FreeType, caches downscaled BGRA images, and exposes `TFloriaEmojiEngine` / `FloriaEmojiEngine()` for measurement and alpha-blended rendering.
+- **Color Emoji**: `Floria.Text.Emoji` parses CBDT/CBLC PNG color-bitmap strikes from system emoji fonts through the pure Object Pascal SFNT and PNG decoders, caches downscaled BGRA images, and exposes `TFloriaEmojiEngine` / `FloriaEmojiEngine()` for measurement and alpha-blended rendering.
+
+---
+
+## 5.3 Pure Object Pascal Font Engine (`Floria.Font.*`)
+
+The font pipeline no longer loads `libfreetype`; all parsing, outline extraction, metrics, and grayscale rasterization are first-party Blaise/Object Pascal code:
+
+| Unit | Responsibility |
+|---|---|
+| `Floria.Font.Outline` | Shared glyph path commands (`TFloriaFontPath`) and decomposed outline API (`TFloriaGlyphOutline`). |
+| `Floria.Font.SFNT` | TTF/OTF/TTC container parser, `cmap` formats 0/4/6/12, `hmtx`/`kern`, TrueType `glyf`/`loca` simple and composite outlines, and CBDT/CBLC color bitmap table lookup. |
+| `Floria.Font.CFF` | CFF 1 INDEX/DICT parser and Type 2 charstring interpreter for name-keyed and CID-keyed OpenType fonts (including `FDArray`/`FDSelect`, global/local subroutines, hint masks, and flex operators). |
+| `Floria.Font.Raster` | 24.8 fixed-point analytic edge-cell glyph rasterizer with quadratic/cubic Bezier flattening and 256-level coverage output. |
+| `Floria.Font.Engine` | Pixel-size scaling, gamma lookup tables, glyph cache, kerning, and outline construction (`TFloriaFontEngine`, with `TFloriaFreeTypeFont` kept as an alias). |
+| `Floria.Font` | Font manager, fontconfig path resolution, DPI scaling, fallback chains, BiDi-aware text layout cache, and system font access. |
+| `Floria.Font.FreeType` | Source-compatibility facade forwarding the old unit/type names to `Floria.Font.Engine`; it contains no dynamic library loading. |
+
+Supported font inputs include static and variable TrueType (`glyf`/`loca`, default master), OpenType CFF/Type 2 (including CID-keyed TTC collections), and CBDT/CBLC color emoji fonts. `Floria.Image.PNG` supports the indexed 4-bit/8-bit PNG strikes used by Noto Color Emoji.
 
 ---
 
@@ -178,10 +197,11 @@ end;
 
 | Unit | Filename | Description |
 |---|---|---|
-| `Floria.Unicode.BiDi` | `floria.unicode.bidi.pas` | UAX #9 Bidirectional algorithm |
+| `Floria.Font.*` | `floria.font.*.pas` | Pure Object Pascal sfnt/TrueType/CFF parser, analytic glyph rasterizer, glyph cache, font manager, and colored emoji support |
 | `Floria.Text.HarfBuzz` | `floria.text.harfbuzz.pas` | Dynamic HarfBuzz shaper |
 | `Floria.Text.Paragraph` | `floria.text.paragraph.pas` | Rich paragraph layout & UAX #14 line breaker |
 | `Floria.Text.Emoji` | `floria.text.emoji.pas` | Color emoji font discovery, cache, and BGRA rendering |
+| `Floria.Font.Engine.Test` | `floria.font.engine.test.pas` | Font parser, outline, CFF, variable font, kerning, and color bitmap tests |
 | `Floria.Unicode.BiDi.Test` | `floria.unicode.bidi.test.pas` | BiDi unit tests |
 | `Floria.Text.HarfBuzz.Test` | `floria.text.harfbuzz.test.pas` | HarfBuzz shaper unit tests |
 | `Floria.Text.Paragraph.Test` | `floria.text.paragraph.test.pas` | Paragraph engine unit tests |

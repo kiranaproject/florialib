@@ -1,17 +1,16 @@
 # Testing
 
-`florialib` uses FPCUnit across module `src/test/pascal/TestRunner.pas` suites covering CSS, XML, HTML, SVG, image codecs, canvas/graphics, path operations, text layout, display lists, GPU batching, XCB bindings, the window manager, toolkit widgets, and declarative FTML hosting.
+`florialib` uses FPCUnit across module `src/test/pascal/TestRunner.pas` suites covering CSS, XML, HTML, SVG, image codecs, canvas/graphics, path operations, text layout, display lists, GPU batching, pure-Pascal X11 protocol/WM extensions, toolkit widgets, and declarative FTML hosting.
 
 ---
 
 ## 1. Running the suite
 
 ```bash
-export LD_LIBRARY_PATH="/home/afumi/.local/usr/lib/x86_64-linux-gnu${LD_LIBRARY_PATH:+:${LD_LIBRARY_PATH}}"
 DISPLAY=:0 ./build.sh test
 ```
 
-`./build.sh` regenerates the toolkit icon/theme Pascal resource units (`scripts/generate-toolkit-resources.py`), exports `LIBRARY_PATH` for XCB link resolution, and invokes `pasbuild test --compiler "${BLAISE_BIN}"`. Note that `LD_LIBRARY_PATH` must include the directory containing unversioned `libxcb-*.so` symlinks when executing compiled `./TestRunner` binaries.
+`./build.sh` regenerates the toolkit icon/theme Pascal resource units (`scripts/generate-toolkit-resources.py`) and invokes `pasbuild test --compiler "${BLAISE_BIN}"`. Because all X11 protocol and WM code uses `Floria.X11.*` directly over Unix/TCP sockets, no `libxcb-*.so` symlinks or `LD_LIBRARY_PATH` overrides are needed.
 
 To run tests for a single module without running downstream `floria-ftml` tests:
 
@@ -55,15 +54,13 @@ Without it, the test skips rather than depending on a developer-specific path.
 
 ## 3. Headless and GPU requirements
 
-Some XCB and GPU tests are only meaningful with a real display or OpenGL
-implementation. They can silently skip otherwise, which makes a green run
-misleading. Set these environment variables to turn a missing dependency into a
-test failure:
+Some X11 and GPU tests require a live X server or OpenGL/EGL implementation and skip otherwise. Set these environment variables to turn a missing display, GPU, or DRI3 capability into a test failure:
 
 | Variable | Effect |
 |---|---|
-| `FLORIA_REQUIRE_DISPLAY=1` | Fails if `xcb_connect` cannot reach an X display |
+| `FLORIA_REQUIRE_DISPLAY=1` | Fails if `TX11Connection.Connect` cannot reach an X display |
 | `FLORIA_REQUIRE_GL=1` | Fails if the OpenGL/GLES loader cannot find a usable library |
+| `FLORIA_REQUIRE_DRI3=1` | Fails if `TFtEGLWindow` does not activate its DRI3/GBM swapchain |
 
 Example headless run:
 
@@ -73,7 +70,6 @@ export DISPLAY=:99
 export FLORIA_REQUIRE_DISPLAY=1
 export FLORIA_REQUIRE_GL=1
 export LIBGL_ALWAYS_SOFTWARE=1
-export LD_LIBRARY_PATH="/home/afumi/.local/usr/lib/x86_64-linux-gnu${LD_LIBRARY_PATH:+:${LD_LIBRARY_PATH}}"
 ./build.sh test
 ```
 
