@@ -151,8 +151,8 @@ X11 `TX11Connection` connections are asynchronous; sharing one connection betwee
   `-Cg` compiler switches.
 - `florialib` uses pure-Pascal X11 wire transport (`floria-x11`) directly over Unix/TCP sockets and does not require `libxcb-*.so` symlinks or custom `LIBRARY_PATH`/`LD_LIBRARY_PATH` overrides.
 - Version numbering uses `major.minor.revision`: `main` tracks odd minor
-  development versions (`0.3.1-SNAPSHOT` in `project.xml`), while release
-  branches use even minor versions (e.g. `0.2.x` on `release/0.2`).
+  development versions (`0.5.0-SNAPSHOT` in `project.xml`), while release
+  branches use even minor versions (e.g. `0.4.x` on `release/0.4`).
 
 ---
 

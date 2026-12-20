@@ -232,7 +232,7 @@ An asynchronous pure-Pascal X11 protocol suite and window manager (`Floria.X11.*
 
 ### Versioning Convention
 
-- Branches follow `major.minor.revision`: `main` carries odd minor snapshot versions (currently `0.3.1-SNAPSHOT` in `project.xml`), while release branches carry even minor versions (e.g. `0.2.x` on `release/0.2`).
+- Branches follow `major.minor.revision`: `main` carries odd minor snapshot versions (currently `0.5.0-SNAPSHOT` in `project.xml`), while release branches carry even minor versions (e.g. `0.4.x` on `release/0.4`).
 
 ### Build Commands
 
