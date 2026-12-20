@@ -54,6 +54,8 @@ Developed by **Dio Affriza**, licensed under the **Mozilla Public License 2.0 (M
 | [**FTML QML-Parity Roadmap**](ftml-qml-parity-roadmap.md) | Staged plan for FTML component encapsulation, ES module imports, repeaters, and animation integration. |
 | [**Skia-Parity Graphics Architecture Roadmap**](../roadmap.md) | Roadmap documenting evolution toward Skia-parity graphics and GPU vector rendering (retained with status banner). |
 | [**First-Party CPU Rasterizer Roadmap**](cpu-renderer-roadmap.md) | Completed plan that replaced `fpgui-framework` (`agg_*`) with `Floria.Raster.*`, the pure font engine, and `Floria.Canvas.CPU`. |
+| [**Pure Object Pascal X11 Roadmap**](x11-roadmap.md) | Completed plan that replaced `libxcb*` bindings (`bindings/`, `xcb/`) with native `floria-x11` and DRI3/Present EGL swapchains. |
+| [**Windows (Win32 x86_64) Platform Roadmap**](windows-roadmap.md) | Phased engineering plan for native `windows-x86_64` support via `floria-win32`, `Floria.Toolkit.Backend.Win32`, Wine/QEMU testing, and Windows CI. |
 
 ---
 

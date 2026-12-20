@@ -21,8 +21,13 @@ type
   cushort  = UInt16;
   cint     = Int32;
   cuint    = UInt32;
+  {$IFDEF WINDOWS}
+  clong    = Int32;
+  culong   = UInt32;
+  {$ELSE}
   clong    = Int64;
   culong   = UInt64;
+  {$ENDIF}
   cuchar   = Byte;
   cchar    = Int8;
   cbool    = Boolean;
@@ -58,6 +63,40 @@ implementation
 uses
   IO.Process;
 
+{$IFDEF WINDOWS}
+function win_LoadLibraryA(APath: PChar): Pointer; cdecl; external 'kernel32' name 'LoadLibraryA';
+function win_GetProcAddress(AHandle: Pointer; AName: PChar): Pointer; cdecl; external 'kernel32' name 'GetProcAddress';
+function win_FreeLibrary(AHandle: Pointer): Int32; cdecl; external 'kernel32' name 'FreeLibrary';
+
+function LoadLibrary(const AName: string): TLibHandle;
+begin
+  Result := win_LoadLibraryA(PChar(AName));
+end;
+
+function SafeLoadLibrary(const AName: string): TLibHandle;
+begin
+  Result := LoadLibrary(AName);
+end;
+
+function GetProcedureAddress(AHandle: TLibHandle; const AProcName: string): Pointer;
+begin
+  if AHandle = nil then
+    Exit(nil);
+  Result := win_GetProcAddress(AHandle, PChar(AProcName));
+end;
+
+function GetProcAddress(AHandle: TLibHandle; const AProcName: string): Pointer;
+begin
+  Result := GetProcedureAddress(AHandle, AProcName);
+end;
+
+function UnloadLibrary(AHandle: TLibHandle): Boolean;
+begin
+  if AHandle = nil then
+    Exit(False);
+  Result := win_FreeLibrary(AHandle) <> 0;
+end;
+{$ELSE}
 const
   RTLD_NOW = 2;
 
@@ -93,6 +132,7 @@ begin
     Exit(False);
   Result := c_dlclose(AHandle) = 0;
 end;
+{$ENDIF}
 
 function FreeLibrary(AHandle: TLibHandle): Boolean;
 begin

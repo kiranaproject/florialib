@@ -23,6 +23,7 @@
     <module>../svg</module>
     <module>../gpu</module>
     <module>../x11</module>
+    <module>../win32</module>
   </moduleDependencies>
 
   <profiles>

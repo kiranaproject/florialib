@@ -17,15 +17,18 @@ interface
 
 uses
   Classes, SysUtils, Math,
+  {$IFNDEF WINDOWS}
   Floria.X11.Wire, Floria.X11.Keyboard,
+  Floria.Toolkit.Backend.X11,
+  {$ENDIF}
   Floria.Font, Floria.Image.Core,
   Floria.Toolkit.Types, Floria.Toolkit.Canvas, Floria.Toolkit.Widget,
-  Floria.Toolkit.Window, Floria.Toolkit.Backend.X11, Floria.Toolkit.Backend.EGL,
+  Floria.Toolkit.Window, Floria.Toolkit.Backend,
   Floria.Toolkit.Theme, Floria.Toolkit.CSS, Floria.Toolkit.Icons,
   Floria.Toolkit.Animation, Floria.Toolkit.GPU;
 
 type
-  TFtWindow = Floria.Toolkit.Backend.EGL.TFtWindow;
+  TFtWindow = Floria.Toolkit.Backend.TFtWindow;
   TFtCustomWindow = Floria.Toolkit.Window.TFtCustomWindow;
 
   { TFtApp — Main application controller singleton }
@@ -85,9 +88,11 @@ type
     procedure ClearEventFilter();
     static procedure RegisterRuntimeTick(ACallback: TFtRuntimeTickEvent);
     static procedure UnregisterRuntimeTick(ACallback: TFtRuntimeTickEvent);
+    {$IFNDEF WINDOWS}
     function  X11Connection(): TX11Connection;
     function  X11Screen(): TX11ScreenInfo;
     function  X11KeySymbols(): TX11KeySymbols;
+    {$ENDIF}
 
     { Themes & Styling }
     function  HasDarkMode(const AThemeName: string): Boolean;
@@ -177,12 +182,12 @@ procedure TFtApp.Initialize();
 begin
   if not FInitialized then
   begin
-    if (GConnection = nil) and (GetEnvironmentVariable('DISPLAY') <> '') then
+    if (not FtBackendIsReady()) and FtBackendCanAutoInit() then
     begin
       try
         FtBackendInit();
       except
-        { Allow headless test runners without a live X display to continue }
+        { Allow headless test runners without a live display to continue }
       end;
     end;
     FInitialized := True;
@@ -193,7 +198,7 @@ procedure TFtApp.Run();
 begin
   if not FInitialized then
     Initialize();
-  if GConnection = nil then
+  if not FtBackendIsReady() then
     FtBackendInit();
   FtBackendMainLoop();
 end;
@@ -202,7 +207,7 @@ procedure TFtApp.ProcessEvents();
 begin
   if not FInitialized then
     Initialize();
-  if Assigned(GConnection) then
+  if FtBackendIsReady() then
     FtBackendProcessEvents();
 end;
 
@@ -218,52 +223,52 @@ end;
 
 procedure TFtApp.SetTickCallback(ACallback: TFtTickProc);
 begin
-  FtSetTickCallback(ACallback);
+  Floria.Toolkit.Backend.FtSetTickCallback(ACallback);
 end;
 
 procedure TFtApp.SetTickCallback(ACallback: TFtTickEvent);
 begin
-  FtSetTickCallback(ACallback);
+  Floria.Toolkit.Backend.FtSetTickCallback(ACallback);
 end;
 
 procedure TFtApp.ClearTickCallback();
 begin
-  FtClearTickCallback();
+  Floria.Toolkit.Backend.FtClearTickCallback();
 end;
 
 procedure TFtApp.SetTimer(AIntervalMs: Int32; ACallback: TFtTickProc);
 begin
-  FtSetTimer(AIntervalMs, ACallback);
+  Floria.Toolkit.Backend.FtSetTimer(AIntervalMs, ACallback);
 end;
 
 procedure TFtApp.SetTimer(AIntervalMs: Int32; ACallback: TFtTickEvent);
 begin
-  FtSetTimer(AIntervalMs, ACallback);
+  Floria.Toolkit.Backend.FtSetTimer(AIntervalMs, ACallback);
 end;
 
 procedure TFtApp.ClearTimer();
 begin
-  FtClearTimer();
+  Floria.Toolkit.Backend.FtClearTimer();
 end;
 
 procedure TFtApp.RegisterEventFilter(AFilter: TFtEventFilterFunc);
 begin
-  FtRegisterEventFilter(AFilter);
+  Floria.Toolkit.Backend.FtRegisterEventFilter(AFilter);
 end;
 
 procedure TFtApp.RegisterEventFilter(AFilter: TFtEventFilterEvent);
 begin
-  FtRegisterEventFilter(AFilter);
+  Floria.Toolkit.Backend.FtRegisterEventFilter(AFilter);
 end;
 
 static procedure TFtApp.RegisterRuntimeTick(ACallback: TFtRuntimeTickEvent);
 begin
-  FtRegisterRuntimeTick(ACallback);
+  Floria.Toolkit.Backend.FtRegisterRuntimeTick(ACallback);
 end;
 
 static procedure TFtApp.UnregisterRuntimeTick(ACallback: TFtRuntimeTickEvent);
 begin
-  FtUnregisterRuntimeTick(ACallback);
+  Floria.Toolkit.Backend.FtUnregisterRuntimeTick(ACallback);
 end;
 
 procedure TFtApp.ClearEventFilter();
@@ -271,6 +276,7 @@ begin
   FtClearEventFilter();
 end;
 
+{$IFNDEF WINDOWS}
 function TFtApp.X11Connection(): TX11Connection;
 begin
   Result := GConnection;
@@ -285,6 +291,7 @@ function TFtApp.X11KeySymbols(): TX11KeySymbols;
 begin
   Result := GKeySymbols;
 end;
+{$ENDIF}
 
 function TFtApp.GetScreenWidth(): Int32;
 begin

@@ -114,6 +114,36 @@ const
   );
 
 function TFloriaEmojiEngine.FindEmojiFontFile(): string;
+{$IFDEF WINDOWS}
+var
+  winDir, localAppData, cand: string;
+  i: Int32;
+begin
+  Result := '';
+  winDir := GetEnvironmentVariable('WINDIR');
+  if winDir = '' then winDir := GetEnvironmentVariable('SystemRoot');
+  if winDir = '' then winDir := 'C:\Windows';
+
+  cand := IncludeTrailingPathDelimiter(winDir) + 'Fonts\seguiemj.ttf';
+  if FileExists(cand) then Exit(cand);
+
+  localAppData := GetEnvironmentVariable('LOCALAPPDATA');
+  if localAppData <> '' then
+  begin
+    cand := IncludeTrailingPathDelimiter(localAppData) + 'Microsoft\Windows\Fonts\seguiemj.ttf';
+    if FileExists(cand) then Exit(cand);
+  end;
+
+  if DirectoryExists('Z:\usr\share\fonts') then
+  begin
+    for i := Low(StandardEmojiPaths) to High(StandardEmojiPaths) do
+    begin
+      cand := 'Z:' + StandardEmojiPaths[i];
+      if FileExists(cand) then Exit(cand);
+    end;
+  end;
+end;
+{$ELSE}
 var
   outPath: string;
   i: Int32;
@@ -143,6 +173,7 @@ begin
       Exit(outPath);
   end;
 end;
+{$ENDIF}
 
 procedure TFloriaEmojiEngine.InitEngine();
 var

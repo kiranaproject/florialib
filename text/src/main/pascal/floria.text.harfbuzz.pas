@@ -177,10 +177,11 @@ end;
 // ============================================================================
 
 const
-  HB_LIB_CANDIDATES: array[0..3] of string = (
+  HB_LIB_CANDIDATES: array[0..4] of string = (
     'libharfbuzz.so.0',
     'libharfbuzz.so',
     'libharfbuzz.dylib',
+    'libharfbuzz-0.dll',
     'harfbuzz.dll'
   );
 

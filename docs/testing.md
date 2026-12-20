@@ -91,6 +91,31 @@ when building `floria-ftml`) are installed.
 
 ---
 
+## 5. Windows cross-compilation and Wine / VM testing
+
+From a Linux workstation with Blaise and `wine` installed, cross-compile and execute the `windows-x86_64` test suites using [`scripts/windows-test.sh`](../scripts/windows-test.sh):
+
+```bash
+# Cross-compile and run all cross-platform modules under Wine
+./scripts/windows-test.sh wine
+
+# Include the sibling floriajs test suite
+./scripts/windows-test.sh wine core path image dom text canvas svg gpu win32 toolkit ftml floriajs
+
+# Cross-compile only (outputs to target/windows/)
+./scripts/windows-test.sh build
+
+# Clear target/windows/ (recommended after changing class layouts)
+./scripts/windows-test.sh clean
+
+# Copy compiled test runners to a local QEMU/KVM Windows VM and run via SSH
+WINDOWS_VM_HOST=winvm ./scripts/windows-test.sh vm
+```
+
+`scripts/ci.sh` also runs the Wine verification pass automatically when `FLORIA_RUN_WINE_TESTS=1` is exported and `wine` is on `PATH`. See [Windows Platform Roadmap](windows-roadmap.md) for the three-tier verification workflow.
+
+---
+
 ## 5. Adding tests
 
 1. Create `<module>/src/test/pascal/floria.<subsystem>.test.pas` (or add to an

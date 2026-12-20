@@ -150,6 +150,8 @@ begin
 
   wasTilde := False;
   homeDir := GetEnvironmentVariable('HOME');
+  if homeDir = '' then
+    homeDir := GetEnvironmentVariable('USERPROFILE');
   if (curr = '~') or (Pos('~/', curr) = 0) then
   begin
     wasTilde := True;

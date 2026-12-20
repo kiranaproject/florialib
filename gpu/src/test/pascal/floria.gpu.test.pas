@@ -745,7 +745,9 @@ end;
 
 procedure TFloriaGPUTest.TestGPUBackendAvailability;
 begin
+  {$IFNDEF WINDOWS}
   AssertTrue('EGL backend is available on Linux', FloriaGPUIsBackendAvailable(gbeEGL));
+  {$ENDIF}
   AssertTrue('Software backend is always available', FloriaGPUIsBackendAvailable(gbeSoftware));
   AssertFalse('WGL backend is not available on Linux', FloriaGPUIsBackendAvailable(gbeWGL));
   AssertFalse('CGL backend is not available on Linux', FloriaGPUIsBackendAvailable(gbeCGL));

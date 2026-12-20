@@ -1,6 +1,6 @@
 # GUI Toolkit (`floria-toolkit`)
 
-`floria-toolkit` (`toolkit/`) provides native X11/XCB and EGL/GLES2 desktop windows, widgets, CSS theming, SVG icons, flex/grid layout containers, animations, and common dialogs in Object Pascal without requiring `floria-ftml` or `floriajs`.
+`floria-toolkit` (`toolkit/`) provides native X11/EGL (Linux) and Win32/GDI/WGL (Windows `x86_64`) desktop windows, widgets, CSS theming, SVG icons, flex/grid layout containers, animations, and common dialogs in Object Pascal without requiring `floria-ftml` or `floriajs`.
 
 ---
 
@@ -11,7 +11,7 @@ Applications can import the umbrella unit [`Floria.Toolkit`](../toolkit/src/main
 | Layer | Units | Responsibility |
 |---|---|---|
 | Application & Core Types | `Floria.Toolkit.App`, `Floria.Toolkit.Types`, `Floria.Toolkit.Font`, `Floria.Toolkit.Canvas` | `TFtApp` event loop singleton, X11 display/DPI metrics, typography, canvas bridge |
-| Windowing & Backends | `Floria.Toolkit.Window`, `Floria.Toolkit.Backend.X11`, `Floria.Toolkit.Backend.XCB`, `Floria.Toolkit.Backend.EGL`, `Floria.Toolkit.Xdnd`, `Floria.Toolkit.GPU` | `TFtCustomWindow`, software XCB/XSHM and EGL/GLES2 presentation, XDnD drag-and-drop |
+| Windowing & Backends | `Floria.Toolkit.Window`, `Floria.Toolkit.Backend`, `Floria.Toolkit.Backend.X11`, `Floria.Toolkit.Backend.XCB`, `Floria.Toolkit.Backend.EGL`, `Floria.Toolkit.Backend.Win32`, `Floria.Toolkit.Backend.WGL`, `Floria.Toolkit.Xdnd`, `Floria.Toolkit.GPU` | `TFtCustomWindow`, compile-time platform dispatcher, Linux X11/EGL and Windows Win32/GDI/WGL presentation, drag-and-drop |
 | Styling & Icons | `Floria.Toolkit.CSS`, `Floria.Toolkit.Theme`, `Floria.Toolkit.Theme.Data`, `Floria.Toolkit.Icons`, `Floria.Toolkit.Icons.Data` | `TFtStyleSheet` resolved-style cache, theme registry, generated SVG icon and CSS units |
 | Widgets & Layouts | `Floria.Toolkit.Widget*` | Base `TFtWidget`, buttons, text inputs/areas, containers, scrollbars, selectors, trees, tables, flex/grid layouts |
 | Dialogs & Animation | `Floria.Toolkit.Dialogs`, `Floria.Toolkit.Animation`, `Floria.Toolkit.Camera` | `TFtMessageDialog`, file dialogs, cubic-bezier transitions, timed ticks |
@@ -22,7 +22,7 @@ Applications can import the umbrella unit [`Floria.Toolkit`](../toolkit/src/main
 
 `FtApp()` returns the global `TFtApp` controller managing X11 connection setup, timers (`SetTimer`), event filters (`RegisterEventFilter`), theme initialization, clipboard text (`ClipboardText`), and main loop execution (`Run()`, `ProcessEvents()`, `Quit()`).
 
-`TFtCustomWindow` (backed by X11/XCB in `Floria.Toolkit.Backend.X11` and optional EGL in `Floria.Toolkit.Backend.EGL`, aliased as `TFtWindow` in `Floria.Toolkit.App`) provides:
+`TFtCustomWindow` (dispatched via `Floria.Toolkit.Backend` to `Floria.Toolkit.Backend.X11`/`EGL` on Linux and `Floria.Toolkit.Backend.Win32`/`WGL` on Windows, aliased as `TFtWindow` in `Floria.Toolkit.App`) provides:
 
 - Dirty-rectangle invalidation and repaint coalescing (`Invalidate()`, `InvalidateRect()`, `Repaint()`).
 - Window type metadata (`ftwtNormal`, `ftwtDialog`, `ftwtPopupMenu`, `ftwtDropdownMenu`, `ftwtTooltip`, `ftwtUtility`, `ftwtDock`, `ftwtDesktop`).
@@ -85,6 +85,9 @@ end;
 # Generate icon/theme units, compile, and install floria-toolkit
 pasbuild install -m floria-toolkit --compiler ~/.local/bin/blaise
 
-# Run floria-toolkit unit tests
+# Run floria-toolkit unit tests on Linux
 DISPLAY=:0 pasbuild test -m floria-toolkit --compiler ~/.local/bin/blaise
+
+# Cross-compile and run floria-toolkit unit tests for windows-x86_64 under Wine
+./scripts/windows-test.sh wine toolkit
 ```

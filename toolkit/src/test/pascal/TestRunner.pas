@@ -3,7 +3,13 @@ program TestRunner;
 
 uses
   Floria.DynLib, Classes, SysUtils, Math, Floria.Geometry, Floria.Blend, blaise.testing, blaise.testing.runner.text,
+  {$IFNDEF WINDOWS}
   Floria.X11.Wire, Floria.X11.Core,
+  Floria.Toolkit.Backend.X11, Floria.Toolkit.Backend.EGL, Floria.EGL,
+  {$ELSE}
+  Floria.Toolkit.Backend.Win32,
+  {$ENDIF}
+  Floria.Toolkit.Backend,
   Floria.SVG.DOM,
   Floria.SVG.Parser,
   Floria.Toolkit.Types, Floria.Toolkit.Css, Floria.Image.Core, Floria.Image.BMP, Floria.Image.PNG, Floria.Image.GIF, Floria.Image.JPEG, Floria.Image.WebP, Floria.Image.Blur,
@@ -13,7 +19,7 @@ uses
   Floria.Toolkit.Widget.Tabs, Floria.Toolkit.Widget.Splitters, Floria.Toolkit.Widget.TreeViews, Floria.Toolkit.Widget.Tables, Floria.Toolkit.Widget.IconViews,
   Floria.Toolkit.Widget.Texts, Floria.Toolkit.Widget.Buttons, Floria.Toolkit.Widget.TextInputs, Floria.Toolkit.Widget.TextAreas,
   Floria.Toolkit.Widget.Switches, Floria.Toolkit.Widget.Selectors, Floria.Toolkit.Widget.PathBars, Floria.Toolkit.Widget.UrlBars, Floria.Toolkit.Widget.Menus, Floria.Toolkit.Window,
-  Floria.Toolkit.Backend.X11, Floria.Toolkit.Backend.EGL, Floria.EGL, Floria.Toolkit.Theme, Floria.Font, Floria.Toolkit.Icons, Floria.Toolkit.Widget.Layouts,
+  Floria.Toolkit.Theme, Floria.Font, Floria.Toolkit.Icons, Floria.Toolkit.Widget.Layouts,
   Floria.Toolkit.Dialogs, Floria.Toolkit.Widget.DrawingAreas, Floria.Toolkit.Widget.Rulers, Floria.Toolkit.Widget.Scrubbers, Floria.Toolkit.Camera, Floria.Toolkit.Xdnd,
   Floria.Toolkit.App, Floria.Toolkit, Floria.Toolkit.Icons.Data, StrUtils;
 
@@ -44,6 +50,7 @@ type
     procedure TestFileDialogLayoutAndSidebar();
     procedure TestFileDialogSortingAndFiltering();
     procedure TestFileDialogShortcutsAndViewSwitch();
+    procedure TestFileDialogRootAndWindowsPathHelpers();
   end;
 
   TFtLayoutsTest = class(TTestCase)
@@ -154,6 +161,7 @@ type
     procedure TestAmamizuLiquidGlassTheme();
   end;
 
+  {$IFNDEF WINDOWS}
   TFtEGLBackendTest = class(TTestCase)
   private
     FGLDrawCalled: Boolean;
@@ -166,6 +174,18 @@ type
     procedure TestCustomGLDraw();
     procedure TestSharedEGLContextAcrossWindows();
   end;
+  {$ELSE}
+  TFtWin32BackendTest = class(TTestCase)
+  private
+    FWin32ClickCount: Int32;
+    procedure HandleWin32ButtonClick(Sender: TObject);
+  published
+    procedure TestWin32WindowCreateRepaintResize();
+    procedure TestWin32ClipboardRoundtrip();
+    procedure TestWin32WglWindowCreateAndRepaint();
+    procedure TestWin32MouseHoverClickAndKeyDispatch();
+  end;
+  {$ENDIF}
 
   TFtWindowModalTest = class(TTestCase)
   published
@@ -184,12 +204,15 @@ type
     procedure TestRoundedBackgroundLeavesCornersUnpainted();
     procedure TestSquareBackgroundCoversCorners();
     procedure TestWindowPaintHonoursStyleRadius();
+    {$IFNDEF WINDOWS}
     procedure TestInputShapeFollowsResize();
     procedure TestEglWindowInputShapeFollowsResize();
+    {$ENDIF}
     procedure TestFocusRingDrawsNothing();
     procedure TestFocusPseudoClassAppliesStyle();
   end;
 
+  {$IFNDEF WINDOWS}
   // The input region a rounded window is shaped to. With the corners excluded,
   // clicks there fall through to whatever is behind the window.
   TFtPopupDismissTest = class(TTestCase)
@@ -237,6 +260,7 @@ type
     procedure TestTranslateKeySymWithCapsLock();
     procedure TestEntryInputWithCapsLock();
   end;
+  {$ENDIF}
 
   TFtTimerSchedulingTest = class(TTestCase)
   published
@@ -255,7 +279,9 @@ type
     procedure TestTextWidgetBiDiCaretAndSelection();
     procedure TestTextAreaBiDiCaretAndLines();
     procedure TestBiDiMixedSelectionSpansAndVisualCaret();
+    {$IFNDEF WINDOWS}
     procedure TestEGLWindowGPUCanvasGLMode();
+    {$ENDIF}
   end;
 
   TFtXdndTest = class(TTestCase)
@@ -3400,13 +3426,21 @@ end;
 
 procedure TFtDesktopWidgetsTest.TestFrostedGlassBackdropBlurInvalidation();
 var
+  {$IFDEF WINDOWS}
+  win: TFtWin32Window;
+  {$ELSE}
   win: TFtX11Window;
+  {$ENDIF}
   cont: TFtContainer;
   btn: TFtButton;
   cont2: TFtContainer;
   btn2: TFtButton;
 begin
+  {$IFDEF WINDOWS}
+  win := TFtWin32Window.Create(800, 600, 'TestBlurWin');
+  {$ELSE}
   win := TFtX11Window.Create(800, 600, 'TestBlurWin');
+  {$ENDIF}
   try
     win.Visible := True;
 
@@ -3831,8 +3865,14 @@ begin
     AssertTrue('Line 2 is not empty', line2 <> '');
     AssertTrue('Line 1 starts with NINAITE', Pos('NINAITE', line1) = 0);
     AssertTrue('Line 2 contains ellipsis or continued text', Length(line2) > 0);
-    // Verify line 1 ends with clean complete UTF-8 byte (退 = $E9 $80 $80)
-    AssertEquals('Line 1 ends with complete kanji byte', $80, Byte(line1[Length(line1) - 1]));
+    // Verify line 1 ends on a complete UTF-8 character boundary (never mid-sequence)
+    AssertTrue('Line 1 ends on complete UTF-8 character boundary',
+      (Length(line1) > 0) and (
+        (Byte(line1[Length(line1) - 1]) < $80) or
+        ((Length(line1) >= 2) and ((Byte(line1[Length(line1) - 2]) and $E0) = $C0) and ((Byte(line1[Length(line1) - 1]) and $C0) = $80)) or
+        ((Length(line1) >= 3) and ((Byte(line1[Length(line1) - 3]) and $F0) = $E0) and ((Byte(line1[Length(line1) - 2]) and $C0) = $80) and ((Byte(line1[Length(line1) - 1]) and $C0) = $80)) or
+        ((Length(line1) >= 4) and ((Byte(line1[Length(line1) - 4]) and $F8) = $F0) and ((Byte(line1[Length(line1) - 3]) and $C0) = $80) and ((Byte(line1[Length(line1) - 2]) and $C0) = $80) and ((Byte(line1[Length(line1) - 1]) and $C0) = $80))
+      ));
 
     // 2. Japanese with combining voiced sound marks (TeraBox初心者ガイド.pdf)
     iv.WrapTwoLines('TeraBox初心者ガイド.pdf', fnt, 100.0, line1, line2);
@@ -4096,6 +4136,7 @@ begin
   end;
 end;
 
+{$IFNDEF WINDOWS}
 { TFtEGLBackendTest }
 
 procedure TFtEGLBackendTest.HandleGLDraw(Sender: TObject; AWidth, AHeight: Int32);
@@ -4257,6 +4298,138 @@ begin
     win1 := nil;
   end;
 end;
+{$ELSE}
+{ TFtWin32BackendTest }
+
+procedure TFtWin32BackendTest.TestWin32WindowCreateRepaintResize();
+var
+  win: TFtWin32Window;
+  btn: TFtButton;
+begin
+  win := TFtWin32Window.Create(320, 240, 'Win32 Backend Test');
+  try
+    AssertNotNull('Win32 window created', win);
+    AssertTrue('Win32 window has native HWND', win.GetNativeHandle() <> nil);
+    AssertEquals('Initial width', 320, win.Width);
+    AssertEquals('Initial height', 240, win.Height);
+
+    btn := TFtButton.Create(win);
+    btn.X := 16;
+    btn.Y := 16;
+    btn.Width := 120;
+    btn.Height := 32;
+    btn.Text := 'Win32 Button';
+    btn.Visible := True;
+
+    win.Repaint();
+    AssertFalse('NeedsRepaint cleared after Repaint', win.NeedsRepaint);
+
+    win.Resize(480, 360);
+    AssertEquals('Resized width', 480, win.Width);
+    AssertEquals('Resized height', 360, win.Height);
+    win.Repaint();
+    AssertFalse('NeedsRepaint cleared after Resize + Repaint', win.NeedsRepaint);
+  finally
+    win := nil;
+  end;
+end;
+
+procedure TFtWin32BackendTest.TestWin32ClipboardRoundtrip();
+var
+  win: TFtWin32Window;
+  sample, got: string;
+begin
+  win := TFtWin32Window.Create(200, 120, 'Win32 Clipboard Test');
+  try
+    sample := 'Floria Win32 UTF-8 — 日本語';
+    gClipboardText := sample;
+    win.ClaimClipboard();
+    gClipboardText := '';
+    got := win.FetchClipboardText();
+    AssertEquals('Clipboard roundtrip preserves UTF-8 text', sample, got);
+  finally
+    win := nil;
+  end;
+end;
+
+procedure TFtWin32BackendTest.TestWin32WglWindowCreateAndRepaint();
+var
+  win: TFtWGLWindow;
+begin
+  win := TFtWGLWindow.Create(240, 180, 'Win32 WGL Test');
+  try
+    AssertNotNull('WGL window created', win);
+    AssertTrue('WGL window has native HWND', win.GetNativeHandle() <> nil);
+    win.Repaint();
+    AssertFalse('NeedsRepaint cleared after WGL/CPU Repaint', win.NeedsRepaint);
+    win.Resize(320, 200);
+    AssertEquals('Resized WGL width', 320, win.Width);
+    win.Repaint();
+    AssertFalse('NeedsRepaint cleared after WGL/CPU Resize + Repaint', win.NeedsRepaint);
+  finally
+    win := nil;
+  end;
+end;
+
+procedure TFtWin32BackendTest.HandleWin32ButtonClick(Sender: TObject);
+begin
+  Inc(FWin32ClickCount);
+end;
+
+procedure TFtWin32BackendTest.TestWin32MouseHoverClickAndKeyDispatch();
+var
+  win: TFtWin32Window;
+  btn: TFtButton;
+  entry: TFtTextInput;
+  lparam, res: Int64;
+begin
+  FWin32ClickCount := 0;
+  win := TFtWin32Window.Create(360, 240, 'Win32 Input Test');
+  try
+    win.Visible := True;
+    btn := TFtButton.Create(win);
+    btn.X := 20;
+    btn.Y := 20;
+    btn.Width := 120;
+    btn.Height := 36;
+    btn.Text := 'Click Me';
+    btn.OnClick := @HandleWin32ButtonClick;
+    btn.Visible := True;
+
+    entry := TFtTextInput.Create(win);
+    entry.X := 20;
+    entry.Y := 80;
+    entry.Width := 180;
+    entry.Height := 32;
+    entry.Visible := True;
+
+    // 1. Hover over button (50, 35)
+    lparam := Int64(50) or (Int64(35) shl 16);
+    win.HandleMessage($0200, 0, lparam, res); // WM_MOUSEMOVE
+    AssertTrue('Hover widget is button', win.HoverWidget = btn);
+
+    // 2. Click button (WM_LBUTTONDOWN + WM_LBUTTONUP)
+    win.HandleMessage($0201, 1, lparam, res); // WM_LBUTTONDOWN
+    win.HandleMessage($0202, 0, lparam, res); // WM_LBUTTONUP
+    AssertEquals('Button OnClick fired once', 1, FWin32ClickCount);
+
+    // 3. Move mouse outside button to empty area (300, 200) -> hover cleared
+    lparam := Int64(300) or (Int64(200) shl 16);
+    win.HandleMessage($0200, 0, lparam, res); // WM_MOUSEMOVE
+    AssertTrue('Hover widget cleared on empty area', win.HoverWidget = nil);
+
+    // 4. Click text input (60, 95) -> focus + type 'A' via WM_CHAR
+    lparam := Int64(60) or (Int64(95) shl 16);
+    win.HandleMessage($0201, 1, lparam, res);
+    win.HandleMessage($0202, 0, lparam, res);
+    AssertTrue('TextInput received focus', win.FocusedWidget = entry);
+    win.HandleMessage($0102, Ord('A'), 0, res); // WM_CHAR
+    AssertEquals('Typed character inserted into focused TextInput', 'A', entry.Text);
+  finally
+    win := nil;
+  end;
+end;
+{$ENDIF}
 
 { TFtWindowModalTest }
 
@@ -4665,6 +4838,7 @@ begin
   end;
 end;
 
+{$IFNDEF WINDOWS}
 procedure TFtCanvasAndShapingTest.TestEGLWindowGPUCanvasGLMode();
 var
   win: TFtEGLWindow;
@@ -4687,6 +4861,7 @@ begin
     win := nil;
   end;
 end;
+{$ENDIF}
 
 { TFtLayoutsTest }
 
@@ -5735,6 +5910,21 @@ begin
   end;
 end;
 
+procedure TFtDialogsTest.TestFileDialogRootAndWindowsPathHelpers();
+begin
+  AssertTrue('Unix root / is root', FtDialogIsRootPath('/'));
+  AssertTrue('Windows drive C:\ is root', FtDialogIsRootPath('C:\'));
+  AssertTrue('Windows drive C: is root', FtDialogIsRootPath('C:'));
+  AssertTrue('Windows drive D:/ is root', FtDialogIsRootPath('D:/'));
+  AssertFalse('Nested Unix path is not root', FtDialogIsRootPath('/home/user'));
+  AssertFalse('Nested Windows path is not root', FtDialogIsRootPath('C:\Users\demo'));
+
+  AssertEquals('Normalize C: -> C:\', 'C:\', FtDialogNormalizeDir('C:'));
+  AssertEquals('Normalize C:/ -> C:\', 'C:\', FtDialogNormalizeDir('C:/'));
+  AssertEquals('Normalize C:\ -> C:\', 'C:\', FtDialogNormalizeDir('C:\'));
+  AssertTrue('Home dir non-empty', FtDialogGetHomeDir() <> '');
+end;
+
 { ─────────────────── TFtCreativeFoundationsTest ────────────────────────── }
 
 var
@@ -5970,6 +6160,7 @@ begin
   end;
 end;
 
+{$IFNDEF WINDOWS}
 { TFtKeySymToTextTest }
 
 procedure TFtKeySymToTextTest.TestModifierKeysProduceNoText();
@@ -6183,6 +6374,7 @@ begin
     entry := nil;
   end;
 end;
+{$ENDIF}
 
 { TFtTimerSchedulingTest }
 
@@ -6325,6 +6517,7 @@ begin
   end;
 end;
 
+{$IFNDEF WINDOWS}
 // The input shape must follow the window's size. It is invisible on screen, so the
 // failure mode is subtle: everything past the old width becomes click-through while
 // still looking perfectly normal. That is exactly what happened when the EGL window
@@ -6404,6 +6597,7 @@ begin
     FtEnableEGLBackend(False);
   end;
 end;
+{$ENDIF}
 
 procedure TFtWindowBackgroundRadiusTest.TestSquareBackgroundCoversCorners();
 begin
@@ -6413,6 +6607,7 @@ begin
   AssertTrue('centre is painted with no radius', BackgroundAlphaAt(0.0, 60, 40) > 0);
 end;
 
+{$IFNDEF WINDOWS}
 { TFtPopupDismissTest }
 
 // XCB allocates reply buffers with malloc, so FreeMem would corrupt the heap. The
@@ -6780,6 +6975,7 @@ begin
   AssertTrue('the full-radius case is a single row per line or fewer',
              Length(full) <= 80);
 end;
+{$ENDIF}
 
 // The focus ring used to paint a static accent outline around every focused widget.
 // It now draws nothing, and focus is expressed by a `:focus` style rule instead.
@@ -7105,14 +7301,22 @@ begin
     RegisterTest(TFtCssTest);
     RegisterTest(TFtSvgTest);
     RegisterTest(TFtDesktopWidgetsTest);
+    {$IFNDEF WINDOWS}
     RegisterTest(TFtEGLBackendTest);
+    {$ELSE}
+    RegisterTest(TFtWin32BackendTest);
+    {$ENDIF}
     RegisterTest(TFtWindowModalTest);
+    {$IFNDEF WINDOWS}
     RegisterTest(TFtKeySymToTextTest);
+    {$ENDIF}
     RegisterTest(TFtTimerSchedulingTest);
     RegisterTest(TFtCanvasAndShapingTest);
     RegisterTest(TFtWindowBackgroundRadiusTest);
+    {$IFNDEF WINDOWS}
     RegisterTest(TFtRoundedInputRegionTest);
     RegisterTest(TFtPopupDismissTest);
+    {$ENDIF}
     RegisterTest(TFtXdndTest);
   RegisterTest(TFtMenuDisabledTest);
   Halt(RunAll());

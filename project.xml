@@ -26,7 +26,17 @@
     <module>svg</module>
     <module>gpu</module>
     <module>x11</module>
+    <module>win32</module>
     <module>toolkit</module>
     <module>ftml</module>
   </modules>
+
+  <profiles>
+    <profile>
+      <id>windows</id>
+      <compilerOptions>
+        <option>--target windows-x86_64</option>
+      </compilerOptions>
+    </profile>
+  </profiles>
 </project>

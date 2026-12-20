@@ -30,7 +30,7 @@ uses
   Floria.Toolkit.Widget.TreeViews, Floria.Toolkit.Widget.Tables,
   Floria.Toolkit.Widget.IconViews, Floria.Toolkit.Widget.DrawingAreas,
   Floria.Toolkit.Widget.Rulers, Floria.Toolkit.Widget.Scrubbers,
-  Floria.Toolkit.Dialogs, Floria.Toolkit.App, Floria.Toolkit.Icons, Floria.Toolkit.Backend.EGL,
+  Floria.Toolkit.Dialogs, Floria.Toolkit.App, Floria.Toolkit.Icons, Floria.Toolkit.Backend,
   Floria.Toolkit.FTML.Res;
 
 type
@@ -181,7 +181,7 @@ type
   end;
 
   { TFtFTMLWindow — Window class hosting an FTML component tree }
-  TFtFTMLWindow = class(TFtEGLWindow)
+  TFtFTMLWindow = class(TFtWindow)
   private
     FHost: TFtFTMLHost;
     function  GetEngine(): TFloriaFTMLEngine;

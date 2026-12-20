@@ -11,7 +11,11 @@ uses
   Floria.Toolkit.Widget.Containers, Floria.Toolkit.Widget.Splitters, Floria.Toolkit.Widget.TreeViews,
   Floria.Toolkit.Widget.Tables, Floria.Toolkit.Widget.IconViews, Floria.Toolkit.Widget.Selectors, Floria.Toolkit.Widget.PathBars,
   Floria.Toolkit.Widget.Layouts, Floria.Toolkit.Widget.Images, Floria.Toolkit.Widget.TextAreas,
-  Floria.Toolkit.Window, Floria.Toolkit.Theme, Floria.Toolkit.Icons, StrUtils;
+  Floria.Toolkit.Window, Floria.Toolkit.Theme, Floria.Toolkit.Icons
+  {$IFDEF WINDOWS}
+  , Floria.Win32.Shell
+  {$ENDIF}
+  ;
 
 type
   TFtMessageDialogSeverity = Floria.Toolkit.Types.TFtMessageDialogSeverity;
@@ -296,6 +300,12 @@ function FtDialogSaveFile(const ATitle: string; const ADir: string = '';
   const ADefaultName: string = ''; const AFilter: string = ''): string;
 function FtDialogSelectFolder(const ATitle: string; const ADir: string = ''): string;
 
+{ Cross-platform path helpers (exported for unit tests) }
+function FtDialogDefaultRootPath(): string;
+function FtDialogGetHomeDir(): string;
+function FtDialogIsRootPath(const APath: string): Boolean;
+function FtDialogNormalizeDir(const APath: string): string;
+
 { Message Dialog one-shot functions }
 function FtShowMessage(const AMessage: string; const ATitle: string = ''): Int32;
 function FtShowInfo(const ATitle, AInstruction, AMessage: string): Int32;
@@ -308,6 +318,66 @@ function FtConfirmWithVerification(const ATitle, AInstruction, AMessage, AVerifi
 implementation
 
 { ───────────────────────────── Helpers ───────────────────────────────────── }
+
+function FtDialogDefaultRootPath(): string;
+begin
+  {$IFDEF WINDOWS}
+  Result := 'C:\';
+  {$ELSE}
+  Result := '/';
+  {$ENDIF}
+end;
+
+function FtDialogGetHomeDir(): string;
+var
+  drv, pth: string;
+begin
+  Result := GetEnvironmentVariable('HOME');
+  if Result = '' then
+    Result := GetEnvironmentVariable('USERPROFILE');
+  if Result = '' then
+  begin
+    drv := GetEnvironmentVariable('HOMEDRIVE');
+    pth := GetEnvironmentVariable('HOMEPATH');
+    if (drv <> '') and (pth <> '') then
+      Result := drv + pth;
+  end;
+  if Result = '' then
+    Result := FtDialogDefaultRootPath();
+end;
+
+function FtDialogIsRootPath(const APath: string): Boolean;
+var
+  s: string;
+begin
+  s := Trim(APath);
+  if (s = '') or (s = '/') or (s = '\') then
+    Exit(True);
+  if (Length(s) = 2) and (s[1] = Ord(':')) then
+    Exit(True);
+  if (Length(s) = 3) and (s[1] = Ord(':')) and
+     ((s[2] = Ord('\')) or (s[2] = Ord('/'))) then
+    Exit(True);
+  Result := False;
+end;
+
+function FtDialogNormalizeDir(const APath: string): string;
+var
+  s: string;
+begin
+  s := Trim(APath);
+  if FtDialogIsRootPath(s) then
+  begin
+    if (Length(s) >= 2) and (s[1] = Ord(':')) then
+      Result := Copy(s, 0, 2) + '\'
+    else
+      Result := FtDialogDefaultRootPath();
+    Exit;
+  end;
+  Result := ExcludeTrailingPathDelimiter(s);
+  if Result = '' then
+    Result := FtDialogDefaultRootPath();
+end;
 
 const
   DIALOG_W = 920;
@@ -742,9 +812,7 @@ constructor TFtFileDialog.Create(ADialogType: TFtDialogType);
 begin
   inherited Create();
   FDialogType := ADialogType;
-  FCurrentDir := GetEnvironmentVariable('HOME');
-  if FCurrentDir = '' then
-    FCurrentDir := '/';
+  FCurrentDir := FtDialogNormalizeDir(FtDialogGetHomeDir());
   FSelectedPath := '';
   FFilter := '';
   FDefaultName := '';
@@ -1072,7 +1140,7 @@ var
   var
     pathBuf: PChar;
   begin
-    if (APath <> homeDir) and (APath <> '/') and not DirectoryExists(APath) then
+    if (APath <> homeDir) and (not FtDialogIsRootPath(APath)) and not DirectoryExists(APath) then
       Exit;
     node := FPlacesTree.AddNode(ALabel, AParent);
     node.Expanded := True;
@@ -1135,9 +1203,7 @@ begin
       FreeAllNodeData(FPlacesTree.Root.Children[i]);
   end;
   FPlacesTree.Clear();
-  homeDir := GetEnvironmentVariable('HOME');
-  if homeDir = '' then
-    homeDir := '/';
+  homeDir := FtDialogNormalizeDir(FtDialogGetHomeDir());
 
   { Section 1: Computer (matching filesama sidebar) }
   compNode := FPlacesTree.AddNode('Computer');
@@ -1145,12 +1211,13 @@ begin
   compNode.Expanded := True;
 
   AddPlace(compNode, 'Home',      homeDir, pikHome);
-  AddPlace(compNode, 'Desktop',   homeDir + '/Desktop', pikDesktop);
-  AddPlace(compNode, 'Documents', homeDir + '/Documents', pikDocuments);
-  AddPlace(compNode, 'Downloads', homeDir + '/Downloads', pikDownloads);
-  AddPlace(compNode, 'Pictures',  homeDir + '/Pictures', pikPictures);
-  AddPlace(compNode, 'Music',     homeDir + '/Music', pikMusic);
-  AddPlace(compNode, 'Videos',    homeDir + '/Videos', pikVideos);
+  AddPlace(compNode, 'Desktop',   IncludeTrailingPathDelimiter(homeDir) + 'Desktop', pikDesktop);
+  AddPlace(compNode, 'Documents', IncludeTrailingPathDelimiter(homeDir) + 'Documents', pikDocuments);
+  AddPlace(compNode, 'Downloads', IncludeTrailingPathDelimiter(homeDir) + 'Downloads', pikDownloads);
+  AddPlace(compNode, 'Pictures',  IncludeTrailingPathDelimiter(homeDir) + 'Pictures', pikPictures);
+  AddPlace(compNode, 'Music',     IncludeTrailingPathDelimiter(homeDir) + 'Music', pikMusic);
+  AddPlace(compNode, 'Videos',    IncludeTrailingPathDelimiter(homeDir) + 'Videos', pikVideos);
+  {$IFNDEF WINDOWS}
   AddPlace(compNode, 'Root',      '/', pikDrive);
   AddPlace(compNode, 'Trash',     homeDir + '/.local/share/Trash/files', pikTrash);
 
@@ -1192,6 +1259,7 @@ begin
         AddPlace(compNode, bLabel, bPath, pikBookmark);
     end;
   end;
+  {$ENDIF}
 
   { Section 2: Devices / Mounts }
   devNode := FPlacesTree.AddNode('Devices');
@@ -1199,6 +1267,22 @@ begin
   devNode.Expanded := True;
   devCount := 0;
 
+  {$IFDEF WINDOWS}
+  begin
+    for li := 0 to High(Win32GetLogicalDriveList()) do
+    begin
+      mnt := Win32GetLogicalDriveList()[li];
+      if DirectoryExists(mnt) then
+      begin
+        bLabel := 'Drive (' + Copy(mnt, 0, 2) + ')';
+        AddPlace(devNode, bLabel, mnt, pikDrive);
+        Inc(devCount);
+      end;
+    end;
+    if devCount = 0 then
+      AddPlace(devNode, 'Drive (C:)', 'C:\', pikDrive);
+  end;
+  {$ELSE}
   seenMounts := TList<string>.Create();
   try
     seenMounts.Add('/');
@@ -1239,6 +1323,7 @@ begin
 
   if devCount = 0 then
     AddPlace(devNode, 'File System', '/', pikDrive);
+  {$ENDIF}
 
   FPlacesTree.RebuildVisibleNodes();
 end;
@@ -1392,9 +1477,7 @@ procedure TFtFileDialog.NavigateTo(const APath: string);
 var
   absPath: string;
 begin
-  absPath := ExcludeTrailingPathDelimiter(APath);
-  if absPath = '' then
-    absPath := '/';
+  absPath := FtDialogNormalizeDir(APath);
 
   if not DirectoryExists(absPath) then
     Exit;
@@ -1450,19 +1533,19 @@ procedure TFtFileDialog.GoUp();
 var
   parent: string;
 begin
+  if FtDialogIsRootPath(FCurrentDir) then Exit;
   parent := ExtractFileDir(ExcludeTrailingPathDelimiter(FCurrentDir));
+  if parent = '' then
+    parent := FtDialogDefaultRootPath()
+  else
+    parent := FtDialogNormalizeDir(parent);
   if parent <> FCurrentDir then
     NavigateTo(parent);
 end;
 
 procedure TFtFileDialog.GoHome();
-var
-  homeDir: string;
 begin
-  homeDir := GetEnvironmentVariable('HOME');
-  if homeDir = '' then
-    homeDir := '/';
-  NavigateTo(homeDir);
+  NavigateTo(FtDialogGetHomeDir());
 end;
 
 procedure TFtFileDialog.CreateNewFolder();
@@ -1496,11 +1579,11 @@ begin
   begin
     typedName := Trim(FEntryName.Text);
     if (typedName <> '') and DirectoryExists(typedName) then
-      FSelectedPath := ExcludeTrailingPathDelimiter(typedName)
+      FSelectedPath := FtDialogNormalizeDir(typedName)
     else
       FSelectedPath := FCurrentDir;
     if FSelectedPath = '' then
-      FSelectedPath := '/';
+      FSelectedPath := FtDialogDefaultRootPath();
     FWindow.ModalResult := mrOk;
     FWindow.Hide();
     Exit;
@@ -1561,7 +1644,7 @@ procedure TFtFileDialog.UpdateNavButtons();
 begin
   FBtnBack.Enabled := FHistoryPos > 0;
   FBtnForward.Enabled := FHistoryPos < FHistory.Count - 1;
-  FBtnUp.Enabled := ExcludeTrailingPathDelimiter(FCurrentDir) <> '/';
+  FBtnUp.Enabled := not FtDialogIsRootPath(FCurrentDir);
   FBtnBack.Invalidate();
   FBtnForward.Invalidate();
   FBtnUp.Invalidate();

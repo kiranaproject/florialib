@@ -3,6 +3,7 @@ unit Floria.Toolkit.Backend.X11;
 
 interface
 
+{$IFNDEF WINDOWS}
 uses
   Floria.DynLib, SysUtils, Classes, Floria.Geometry,
   Floria.X11.Wire, Floria.X11.Core, Floria.X11.KeySyms, Floria.X11.Keyboard,
@@ -286,9 +287,11 @@ function WaitBudgetMs(const ANowMs: UInt64; const AFrameStartMs: UInt64;
 // "no shape". Exposed for tests: the arithmetic is the part that can be wrong.
 function FtBuildRoundedInputRects(AW, AH: Int32; ARadius: Float64): TFtXcbRectArray;
 procedure FtSyncThemeFromRoot(const AChangedAtom: UInt32 = 0);
+{$ENDIF}
 
 implementation
 
+{$IFNDEF WINDOWS}
 uses
   Math, Floria.Font, Floria.Toolkit.Widget.Menus;
 
@@ -3969,7 +3972,6 @@ initialization
 
 finalization
   FtBackendCleanup();
-
-
+{$ENDIF}
 
 end.

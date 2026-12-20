@@ -3,6 +3,7 @@ unit Floria.Toolkit.Backend.XCB;
 
 interface
 
+{$IFNDEF WINDOWS}
 uses
   Floria.Toolkit.Window, Floria.Toolkit.Backend.X11;
 
@@ -24,9 +25,11 @@ procedure FtSetTickCallback(ACallback: TFtTickProc); overload;
 procedure FtSetTickCallback(ACallback: TFtTickEvent); overload;
 procedure FtRegisterRuntimeTick(ACallback: TFtRuntimeTickEvent);
 procedure FtUnregisterRuntimeTick(ACallback: TFtRuntimeTickEvent);
+{$ENDIF}
 
 implementation
 
+{$IFNDEF WINDOWS}
 procedure FtRegisterEventFilter(AFilter: TFtEventFilterFunc);
 begin
   Floria.Toolkit.Backend.X11.FtRegisterEventFilter(AFilter);
@@ -56,5 +59,6 @@ procedure FtUnregisterRuntimeTick(ACallback: TFtRuntimeTickEvent);
 begin
   Floria.Toolkit.Backend.X11.FtUnregisterRuntimeTick(ACallback);
 end;
+{$ENDIF}
 
 end.

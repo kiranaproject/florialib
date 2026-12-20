@@ -40,4 +40,10 @@ fi
 echo "==> Installing units to the local Pasbuild repository"
 ./build.sh install
 
+if [ "${FLORIA_RUN_WINE_TESTS:-0}" = "1" ] && command -v wine >/dev/null 2>&1; then
+  echo "==> Windows cross-compile and Wine test suite"
+  ./scripts/windows-test.sh clean
+  ./scripts/windows-test.sh wine
+fi
+
 echo "==> All checks passed"

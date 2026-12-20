@@ -18,4 +18,52 @@ jobs:
         env:
           FLORIA_REQUIRE_DISPLAY: "1"
           FLORIA_REQUIRE_GL: "1"
+          FLORIA_RUN_WINE_TESTS: "1"
         run: ./scripts/ci.sh
+
+  windows:
+    # Native Windows verification job. Runs automatically when a Windows
+    # Blaise compiler archive URL is configured via repository variable
+    # BLAISE_WIN64_URL, or when manually provisioned on a Windows runner.
+    if: ${{ vars.BLAISE_WIN64_URL != '' }}
+    runs-on: windows-latest
+    steps:
+      - name: Checkout florialib
+        uses: actions/checkout@v4
+
+      - name: Download Blaise compiler (windows-x86_64)
+        shell: pwsh
+        env:
+          BLAISE_WIN64_URL: ${{ vars.BLAISE_WIN64_URL }}
+        run: |
+          New-Item -ItemType Directory -Force -Path "$env:RUNNER_TEMP\blaise" | Out-Null
+          $zip = "$env:RUNNER_TEMP\blaise.zip"
+          Invoke-WebRequest -Uri $env:BLAISE_WIN64_URL -OutFile $zip
+          Expand-Archive -Path $zip -DestinationPath "$env:RUNNER_TEMP\blaise" -Force
+          $bin = Get-ChildItem -Path "$env:RUNNER_TEMP\blaise" -Recurse -Filter "blaise.exe" | Select-Object -First 1
+          if (-not $bin) { throw "blaise.exe not found in archive" }
+          Add-Content -Path $env:GITHUB_PATH -Value $bin.DirectoryName
+
+      - name: Build and run Windows module test suites
+        shell: pwsh
+        run: |
+          $modules = @("core", "path", "image", "dom", "text", "canvas", "svg", "gpu", "win32", "toolkit")
+          $unitCache = "target\windows-native\units"
+          New-Item -ItemType Directory -Force -Path $unitCache | Out-Null
+          $unitArgs = @()
+          foreach ($d in @("core","path","image","dom","text","canvas","svg","gpu","x11","win32","toolkit","ftml")) {
+            $p = "$d\src\main\pascal"
+            if (Test-Path $p) { $unitArgs += @("--unit-path", $p) }
+          }
+          foreach ($m in $modules) {
+            $outExe = "target\windows-native\$m\$m-tests.exe"
+            New-Item -ItemType Directory -Force -Path (Split-Path $outExe) | Out-Null
+            $extra = @()
+            if (Test-Path "$m\src\test\pascal") { $extra = @("--unit-path", "$m\src\test\pascal") }
+            Write-Host "==> [$m] compiling $outExe"
+            & blaise --source "$m\src\test\pascal\TestRunner.pas" --unit-cache $unitCache @unitArgs @extra --output $outExe
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            Write-Host "==> [$m] running $outExe"
+            & $outExe
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }

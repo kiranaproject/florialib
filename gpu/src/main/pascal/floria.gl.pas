@@ -316,6 +316,7 @@ type
     destructor Destroy(); override;
 
     function Load(): Boolean;
+    procedure ReloadSymbols();
     procedure Unload();
 
     // Query helpers
@@ -393,11 +394,39 @@ begin
   inherited Destroy();
 end;
 
+{$IFDEF WINDOWS}
+type
+  TwglGetProcAddress = function(AName: PChar): Pointer; cdecl;
+
+var
+  GWglGetProcAddress: TwglGetProcAddress = nil;
+
+function IsValidWglProc(APtr: Pointer): Boolean;
+var
+  v: Int64;
+begin
+  v := Int64(APtr);
+  Result := (v <> 0) and (v <> 1) and (v <> 2) and (v <> 3) and (v <> -1);
+end;
+{$ENDIF}
+
 function TGLEngine.LoadSymbol(const AName: string): Pointer;
 var
   ProcAddr: Pointer;
 begin
   ProcAddr := nil;
+  {$IFDEF WINDOWS}
+  // 1. Try wglGetProcAddress when a WGL context is current (GL 1.2+ / extensions)
+  if Assigned(GWglGetProcAddress) then
+  begin
+    ProcAddr := GWglGetProcAddress(PChar(AName));
+    if not IsValidWglProc(ProcAddr) then
+      ProcAddr := nil;
+  end;
+  // 2. Fall back to opengl32.dll core exports (GL 1.1)
+  if (ProcAddr = nil) and (FLibHandle <> NilHandle) then
+    ProcAddr := GetProcedureAddress(FLibHandle, AName);
+  {$ELSE}
   // 1. Try eglGetProcAddress if available
   if FloriaEGLIsAvailable() then
   begin
@@ -411,17 +440,24 @@ begin
   // 2. Fall back to dlsym / GetProcedureAddress on library handle
   if (ProcAddr = nil) and (FLibHandle <> NilHandle) then
     ProcAddr := GetProcedureAddress(FLibHandle, AName);
+  {$ENDIF}
 
   Result := ProcAddr;
 end;
 
 const
+  {$IFDEF WINDOWS}
+  GL_LIB_CANDIDATES: array[0..0] of string = (
+    'opengl32.dll'
+  );
+  {$ELSE}
   GL_LIB_CANDIDATES: array[0..3] of string = (
     'libGLESv2.so.2',
     'libGL.so.1',
     'libGLESv2.so',
     'libGL.so'
   );
+  {$ENDIF}
 
 function TGLEngine.Load(): Boolean;
 var
@@ -436,20 +472,44 @@ begin
     begin
       FLibraryPath := GL_LIB_CANDIDATES[I];
       FIsGLES := Pos('GLES', GL_LIB_CANDIDATES[I]) >= 0;
+      {$IFDEF WINDOWS}
+      GWglGetProcAddress := TwglGetProcAddress(GetProcedureAddress(FLibHandle, 'wglGetProcAddress'));
+      {$ENDIF}
       Break;
     end;
   end;
 
+  {$IFDEF WINDOWS}
+  if FLibHandle = NilHandle then
+  begin
+    FAvailable := False;
+    Exit(False);
+  end;
+  {$ELSE}
   // Even if direct dlopen fails, eglGetProcAddress might work if EGL is loaded
   if (FLibHandle = NilHandle) and not FloriaEGLIsAvailable() then
   begin
     FAvailable := False;
     Exit(False);
   end;
+  {$ENDIF}
 
   LoadAllSymbols();
-  FAvailable := Assigned(Viewport) and Assigned(Clear) and Assigned(DrawArrays);
+  FAvailable := Assigned(Viewport) and Assigned(Clear) and Assigned(DrawArrays) and
+                Assigned(CreateShader) and Assigned(GenBuffers) and Assigned(UseProgram);
   Result := FAvailable;
+end;
+
+procedure TGLEngine.ReloadSymbols();
+begin
+  if FLibHandle = NilHandle then
+  begin
+    Load();
+    Exit;
+  end;
+  LoadAllSymbols();
+  FAvailable := Assigned(Viewport) and Assigned(Clear) and Assigned(DrawArrays) and
+                Assigned(CreateShader) and Assigned(GenBuffers) and Assigned(UseProgram);
 end;
 
 procedure TGLEngine.Unload();

@@ -15,6 +15,7 @@ unit Floria.Toolkit.Backend.EGL;
 
 interface
 
+{$IFNDEF WINDOWS}
 uses
   Floria.DynLib, SysUtils, Classes, Floria.Geometry,
   Floria.EGL, Floria.GL, Floria.Canvas, Floria.Canvas.CPU, Floria.Canvas.GL,
@@ -180,9 +181,11 @@ function FtEGLIsAvailable(): Boolean;
 function FtEnableEGLBackend(AEnable: Boolean = True; AForce: Boolean = False): Boolean;
 function FtIsEGLEnabled(): Boolean;
 function FtEGLHasX11DisplayOpened(): Boolean;
+{$ENDIF}
 
 implementation
 
+{$IFNDEF WINDOWS}
 function FtCreateEGLWindow(W, H: Int32; const ATitle: string): TFtCustomWindow;
 begin
   Result := TFtEGLWindow.Create(W, H, ATitle);
@@ -1889,5 +1892,6 @@ finalization
     UnloadLibrary(GX11LibHandle);
     GX11LibHandle := nil;
   end;
+{$ENDIF}
 
 end.

@@ -1259,6 +1259,11 @@ begin
 end;
 
 function TFloriaFontManager.DetectSystemFontDesc(): string;
+{$IFDEF WINDOWS}
+begin
+  Result := 'Segoe UI-11';
+end;
+{$ELSE}
 var
   outStr: string;
 begin
@@ -1286,6 +1291,7 @@ begin
   // 3. Fallback default
   Result := 'Ubuntu-11';
 end;
+{$ENDIF}
 
 function TFloriaFontManager.BuildCanonicalDesc(const AFamily: string; ASize: Float64; ABold, AItalic: Boolean; AFaceIndex: UInt32): string;
 begin
@@ -1370,6 +1376,134 @@ const
     '/usr/share/fonts/truetype/freefont/FreeSans.ttf'
   );
 
+{$IFDEF WINDOWS}
+function FindWindowsFontInDirs(const AFileName: string): string;
+var
+  winDir, localAppData, cand: string;
+begin
+  Result := '';
+  if AFileName = '' then Exit;
+
+  winDir := GetEnvironmentVariable('WINDIR');
+  if winDir = '' then winDir := GetEnvironmentVariable('SystemRoot');
+  if winDir = '' then winDir := 'C:\Windows';
+  cand := IncludeTrailingPathDelimiter(winDir) + 'Fonts\' + AFileName;
+  if FileExists(cand) then Exit(cand);
+
+  localAppData := GetEnvironmentVariable('LOCALAPPDATA');
+  if localAppData <> '' then
+  begin
+    cand := IncludeTrailingPathDelimiter(localAppData) + 'Microsoft\Windows\Fonts\' + AFileName;
+    if FileExists(cand) then Exit(cand);
+  end;
+end;
+
+function UnixToWinePath(const AUnixPath: string): string;
+var
+  i: Int32;
+begin
+  Result := 'Z:' + AUnixPath;
+  for i := 0 to Length(Result) - 1 do
+    if Result[i] = Ord('/') then
+      Result[i] := Ord('\');
+end;
+
+function ResolveWindowsFontFile(const AFamily: string; ABold, AItalic: Boolean): string;
+var
+  lowFam, cand: string;
+  i: Int32;
+
+  function TryPair(const AReg, ABoldF, AItalF, ABoldItalF: string): string;
+  begin
+    Result := '';
+    if ABold and AItalic and (ABoldItalF <> '') then
+      Result := FindWindowsFontInDirs(ABoldItalF);
+    if (Result = '') and ABold and (ABoldF <> '') then
+      Result := FindWindowsFontInDirs(ABoldF);
+    if (Result = '') and AItalic and (AItalF <> '') then
+      Result := FindWindowsFontInDirs(AItalF);
+    if (Result = '') and (AReg <> '') then
+      Result := FindWindowsFontInDirs(AReg);
+  end;
+
+const
+  WinFallbackFiles: array[0..8] of string = (
+    'segoeui.ttf',
+    'arial.ttf',
+    'tahoma.ttf',
+    'consola.ttf',
+    'YuGothR.ttc',
+    'meiryo.ttc',
+    'msyh.ttc',
+    'malgun.ttf',
+    'seguisym.ttf'
+  );
+begin
+  Result := '';
+  if (AFamily <> '') and FileExists(AFamily) then
+    Exit(AFamily);
+
+  lowFam := LowerCase(Trim(AFamily));
+
+  if (lowFam = 'segoe ui') or (lowFam = 'sans') or (lowFam = 'sans-serif') or (lowFam = 'ubuntu') or (lowFam = 'system') then
+    Result := TryPair('segoeui.ttf', 'segoeuib.ttf', 'segoeuii.ttf', 'segoeuiz.ttf')
+  else if (lowFam = 'arial') or (lowFam = 'helvetica') then
+    Result := TryPair('arial.ttf', 'arialbd.ttf', 'ariali.ttf', 'arialbi.ttf')
+  else if lowFam = 'tahoma' then
+    Result := TryPair('tahoma.ttf', 'tahomabd.ttf', '', '')
+  else if lowFam = 'verdana' then
+    Result := TryPair('verdana.ttf', 'verdanab.ttf', 'verdanai.ttf', 'verdanaz.ttf')
+  else if (lowFam = 'consolas') or (lowFam = 'monospace') or (lowFam = 'mono') or (lowFam = 'dejavu sans mono') then
+    Result := TryPair('consola.ttf', 'consolab.ttf', 'consolai.ttf', 'consolaz.ttf')
+  else if (lowFam = 'courier new') or (lowFam = 'courier') then
+    Result := TryPair('cour.ttf', 'courbd.ttf', 'couri.ttf', 'courbi.ttf')
+  else if (lowFam = 'georgia') or (lowFam = 'serif') then
+    Result := TryPair('georgia.ttf', 'georgiab.ttf', 'georgiai.ttf', 'georgiaz.ttf')
+  else if (lowFam = 'times new roman') or (lowFam = 'times') then
+    Result := TryPair('times.ttf', 'timesbd.ttf', 'timesi.ttf', 'timesbi.ttf')
+  else if (lowFam = 'yu gothic') or (lowFam = 'yu gothic ui') then
+    Result := TryPair('YuGothR.ttc', 'YuGothB.ttc', '', '')
+  else if lowFam = 'meiryo' then
+    Result := TryPair('meiryo.ttc', 'meiryob.ttc', '', '')
+  else if lowFam = 'microsoft yahei' then
+    Result := TryPair('msyh.ttc', 'msyhbd.ttc', '', '')
+  else if lowFam = 'malgun gothic' then
+    Result := TryPair('malgun.ttf', 'malgunbd.ttf', '', '')
+  else if lowFam = 'segoe ui symbol' then
+    Result := FindWindowsFontInDirs('seguisym.ttf');
+
+  if Result <> '' then Exit;
+
+  // Direct filename probe in Windows Fonts directories
+  if lowFam <> '' then
+  begin
+    cand := FindWindowsFontInDirs(AFamily + '.ttf');
+    if cand <> '' then Exit(cand);
+    cand := FindWindowsFontInDirs(AFamily + '.otf');
+    if cand <> '' then Exit(cand);
+    cand := FindWindowsFontInDirs(AFamily + '.ttc');
+    if cand <> '' then Exit(cand);
+  end;
+
+  // Fallback to ubiquitous Windows fonts
+  for i := Low(WinFallbackFiles) to High(WinFallbackFiles) do
+  begin
+    cand := FindWindowsFontInDirs(WinFallbackFiles[i]);
+    if cand <> '' then Exit(cand);
+  end;
+
+  // Wine on Linux fallback: probe Linux system fonts via Z: drive
+  if DirectoryExists('Z:\usr\share\fonts') then
+  begin
+    for i := Low(StandardFontFiles) to High(StandardFontFiles) do
+    begin
+      cand := UnixToWinePath(StandardFontFiles[i]);
+      if FileExists(cand) then Exit(cand);
+    end;
+  end;
+end;
+{$ENDIF}
+
 function TFloriaFontManager.ResolveFontFile(const AFamily: string; ABold, AItalic: Boolean; out AFaceIndex: UInt32): string;
 var
   Pattern: string;
@@ -1388,34 +1522,42 @@ begin
   if Assigned(FResolvedFiles) and FResolvedFiles.TryGetValue(Pattern, outPath) and (outPath <> '') then
   begin
     colonPos := FindLastChar(outPath, Ord(':'));
-    if colonPos >= 0 then
+    if colonPos > 1 then
     begin
       idxStr := Copy(outPath, colonPos + 1, Length(outPath));
       filePath := Copy(outPath, 0, colonPos);
       if TryStrToInt(idxStr, valIdx) and (valIdx >= 0) then
-        AFaceIndex := UInt32(valIdx)
-      else
-        AFaceIndex := 0;
-      Exit(filePath);
-    end
-    else
-      Exit(outPath);
+      begin
+        AFaceIndex := UInt32(valIdx);
+        Exit(filePath);
+      end;
+    end;
+    Exit(outPath);
   end;
 
+  {$IFDEF WINDOWS}
+  outPath := ResolveWindowsFontFile(AFamily, ABold, AItalic);
+  if (outPath <> '') and FileExists(outPath) then
+  begin
+    if Assigned(FResolvedFiles) then
+      FResolvedFiles[Pattern] := outPath + ':0';
+    Exit(outPath);
+  end;
+  {$ELSE}
   // Query fontconfig
   if RunCommand('fc-match', ['-f', '%{file}:%{index}', Pattern], outPath) then
   begin
     outPath := Trim(outPath);
     colonPos := FindLastChar(outPath, Ord(':'));
-    if colonPos >= 0 then
+    if colonPos > 1 then
     begin
       idxStr := Copy(outPath, colonPos + 1, Length(outPath));
       filePath := Copy(outPath, 0, colonPos);
       if TryStrToInt(idxStr, valIdx) and (valIdx >= 0) then
-        AFaceIndex := UInt32(valIdx)
-      else
-        AFaceIndex := 0;
-      outPath := filePath;
+      begin
+        AFaceIndex := UInt32(valIdx);
+        outPath := filePath;
+      end;
     end;
 
     if (outPath <> '') and FileExists(outPath) then
@@ -1434,9 +1576,19 @@ begin
         FResolvedFiles[Pattern] := StandardFontFiles[i] + ':0';
       Exit(StandardFontFiles[i]);
     end;
+  {$ENDIF}
 end;
 
 function TFloriaFontManager.DetectFallbackFontFamily(): string;
+{$IFDEF WINDOWS}
+begin
+  if FindWindowsFontInDirs('YuGothR.ttc') <> '' then Exit('Yu Gothic');
+  if FindWindowsFontInDirs('meiryo.ttc') <> '' then Exit('Meiryo');
+  if FindWindowsFontInDirs('msyh.ttc') <> '' then Exit('Microsoft YaHei');
+  if FindWindowsFontInDirs('malgun.ttf') <> '' then Exit('Malgun Gothic');
+  Result := 'Segoe UI';
+end;
+{$ELSE}
 var
   outStr, lang: string;
   isJa, isKo, isZh: Boolean;
@@ -1486,6 +1638,7 @@ begin
     Exit(Trim(outStr));
   Result := 'Noto Sans CJK JP';
 end;
+{$ENDIF}
 
 const
   SymbolCandidateFamilies: array[0..3] of string = (
@@ -1496,6 +1649,12 @@ const
   );
 
 function TFloriaFontManager.DetectSymbolFallbackFontFamily(): string;
+{$IFDEF WINDOWS}
+begin
+  if FindWindowsFontInDirs('seguisym.ttf') <> '' then Exit('Segoe UI Symbol');
+  Result := 'Segoe UI';
+end;
+{$ELSE}
 var
   outStr: string;
   i: Int32;
@@ -1515,6 +1674,7 @@ begin
   // 3. Fallback default
   Result := 'DejaVu Sans';
 end;
+{$ENDIF}
 
 procedure TFloriaFontManager.AddFallbackIfAvailable(const AFamily: string);
 var

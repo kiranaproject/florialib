@@ -26,9 +26,14 @@ uses
   Floria.Toolkit.Icons,
   Floria.Toolkit.Widget,
   Floria.Toolkit.Window,
+  Floria.Toolkit.Backend,
+  {$IFDEF WINDOWS}
+  Floria.Toolkit.Backend.Win32,
+  {$ELSE}
   Floria.Toolkit.Backend.X11,
   Floria.Toolkit.Backend.XCB,
   Floria.Toolkit.Backend.EGL,
+  {$ENDIF}
   Floria.Toolkit.Xdnd,
   Floria.Toolkit.GPU,
   Floria.Toolkit.Camera,
@@ -321,16 +326,20 @@ type
   { Widgets & Window }
   TFtWidget       = Floria.Toolkit.Widget.TFtWidget;
   TFtCustomWindow = Floria.Toolkit.Window.TFtCustomWindow;
+  {$IFDEF WINDOWS}
+  TFtWin32Window  = Floria.Toolkit.Backend.Win32.TFtWin32Window;
+  {$ELSE}
   TFtX11Window    = Floria.Toolkit.Backend.X11.TFtX11Window;
   TFtEGLWindow    = Floria.Toolkit.Backend.EGL.TFtEGLWindow;
-  TFtWindow       = Floria.Toolkit.Backend.EGL.TFtWindow;
+  {$ENDIF}
+  TFtWindow       = Floria.Toolkit.Backend.TFtWindow;
 
   { Window Events & Backend Hooks }
-  TFtEventFilterFunc         = Floria.Toolkit.Backend.X11.TFtEventFilterFunc;
-  TFtEventFilterEvent        = Floria.Toolkit.Backend.X11.TFtEventFilterEvent;
-  TFtTickProc                = Floria.Toolkit.Backend.X11.TFtTickProc;
-  TFtTickEvent               = Floria.Toolkit.Backend.X11.TFtTickEvent;
-  TFtRuntimeTickEvent        = Floria.Toolkit.Backend.X11.TFtRuntimeTickEvent;
+  TFtEventFilterFunc         = Floria.Toolkit.Backend.TFtEventFilterFunc;
+  TFtEventFilterEvent        = Floria.Toolkit.Backend.TFtEventFilterEvent;
+  TFtTickProc                = Floria.Toolkit.Backend.TFtTickProc;
+  TFtTickEvent               = Floria.Toolkit.Backend.TFtTickEvent;
+  TFtRuntimeTickEvent        = Floria.Toolkit.Backend.TFtRuntimeTickEvent;
   TFtWindowResizeEvent       = Floria.Toolkit.Window.TFtWindowResizeEvent;
   TFtWindowMouseEvent        = Floria.Toolkit.Window.TFtWindowMouseEvent;
   TFtWindowMouseMoveEvent    = Floria.Toolkit.Window.TFtWindowMouseMoveEvent;

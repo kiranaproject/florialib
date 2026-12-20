@@ -8,7 +8,7 @@ Developed by **Dio Affriza** &bull; Licensed under the **Mozilla Public License 
 [![License: MPL 2.0](https://img.shields.io/badge/License-MPL%202.0-brightgreen.svg)](https://opensource.org/licenses/MPL-2.0)
 [![Tests](https://img.shields.io/badge/Tests-full%20suite-success.svg)](docs/testing.md)
 
-`florialib` is organized as an 11-module PasBuild reactor (`florialib`) plus `tools/ftml-embed` and `tools/bench`. Following the consolidation of the former `ftpas` bindings and Object Pascal widget implementation, Pascal desktop applications link statically against `florialib`'s `floria-toolkit` and optional `floria-ftml` modules (`libft.so` in sibling repository `ft` / `floria-toolkit` serves only the C ABI). On Linux, windowing and GPU presentation use pure-Pascal X11 wire transport (`floria-x11`) and EGL (`DRI3` + `Present` + `GBM`).
+`florialib` is organized as a 12-module PasBuild reactor (`florialib`) plus `tools/ftml-embed` and `tools/bench`. Following the consolidation of the former `ftpas` bindings and Object Pascal widget implementation, Pascal desktop applications link statically against `florialib`'s `floria-toolkit` and optional `floria-ftml` modules (`libft.so` in sibling repository `ft` / `floria-toolkit` serves only the C ABI). On Linux, windowing and GPU presentation use pure-Pascal X11 wire transport (`floria-x11`) and EGL (`DRI3` + `Present` + `GBM`). On Windows (`windows-x86_64`), windowing uses native Win32/GDI and optional WGL (`floria-win32`).
 
 ---
 
@@ -25,7 +25,8 @@ Developed by **Dio Affriza** &bull; Licensed under the **Mozilla Public License 
 | `svg/` | `floria-svg` | SVG 1.1 DOM scene graph, transforms, gradients, and vector rasterization (`Floria.SVG.*`). |
 | `gpu/` | `floria-gpu` | Dynamic OpenGL/GLES2 loader (`Floria.GL`), X11 EGL contexts (`Floria.GPU.Context`), batched SDF shaders, GPU tessellator, and `Floria.Canvas.GL`. |
 | `x11/` | `floria-x11` | Pure-Pascal asynchronous X11 wire protocol, extensions (`ICCCM`, `EWMH`, `RandR`, `Render`, `MIT-SHM`, `Shape`, `XFixes`, `Composite`, `Damage`, `DRI3`, `Present`, `KeySyms`), WM (`Floria.X11.WM`), and compositor (`Floria.X11.WM.Compositor`). |
-| `toolkit/` | `floria-toolkit` | Native Object Pascal GUI toolkit (`Floria.Toolkit.*`): windows, widgets, CSS themes, SVG icons, animations, dialogs, XDND, and X11/EGL backends. |
+| `win32/` | `floria-win32` | Native Windows (`windows-x86_64`) Win32 FFI bindings (`Kernel32`, `User32`, `Gdi32`, `Dwm`, `Imm32`, `Shell`, `Wgl`) and `Floria.Win32.KeyMap` translation to canonical Floria KeySyms. |
+| `toolkit/` | `floria-toolkit` | Native Object Pascal GUI toolkit (`Floria.Toolkit.*`): windows, widgets, CSS themes, SVG icons, animations, dialogs, XDND, and platform-dispatched X11/EGL and Win32/WGL backends. |
 | `ftml/` | `floria-ftml` | Optional declarative FTML runtime (`Floria.Toolkit.FTML*`), signal bridging, reactive `floriajs` property sync, `TFtFTMLWindow`, and `TFtFTMLForm`. |
 
 Companion CLI tools:

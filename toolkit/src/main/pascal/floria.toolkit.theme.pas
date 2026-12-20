@@ -6,7 +6,11 @@ interface
 uses
   SysUtils, Classes, Floria.Geometry, Math, Generics.Collections, IO.Files,
   Floria.Canvas.CPU, Floria.Toolkit.Canvas, Floria.Toolkit.Types, Floria.Font, StrUtils,
-  Floria.Toolkit.Theme.Data;
+  Floria.Toolkit.Theme.Data
+  {$IFDEF WINDOWS}
+  , Floria.Win32.Shell
+  {$ENDIF}
+  ;
 
 type
   { Button interactive states }
@@ -1504,6 +1508,9 @@ begin
     resolvedDark := False
   else
   begin
+    {$IFDEF WINDOWS}
+    resolvedDark := Win32DetectWindowsDarkMode(resolvedDark);
+    {$ELSE}
     homeDir := GetEnvironmentVariable('HOME');
     if homeDir <> '' then
     begin
@@ -1511,6 +1518,7 @@ begin
       if FileExists(iniPath) then
         resolvedDark := ReadAppearanceDarkModeFromIni(iniPath, resolvedDark);
     end;
+    {$ENDIF}
   end;
 
   SetDarkModeInternal(resolvedDark);
@@ -1674,7 +1682,7 @@ begin
     lowerName := LowerCase(entry.Name);
     if (Length(lowerName) > 4) and (Copy(lowerName, Length(lowerName) - 4, 4) = '.css') then
     begin
-      fullPath := cleanDir + '/' + entry.Name;
+      fullPath := IncludeTrailingPathDelimiter(cleanDir) + entry.Name;
       if LoadThemeFile(fullPath) then
         Inc(Result);
     end;
@@ -1707,10 +1715,16 @@ begin
   LoadThemeDir('../../themes');
 
   homeDir := GetEnvironmentVariable('HOME');
+  if homeDir = '' then
+    homeDir := GetEnvironmentVariable('USERPROFILE');
   customPath := GetEnvironmentVariable('FT_THEME_PATH');
   if customPath <> '' then
   begin
+    {$IFDEF WINDOWS}
+    parts := SplitChar(customPath, Ord(';'));
+    {$ELSE}
     parts := SplitChar(customPath, Ord(':'));
+    {$ENDIF}
     for i := 0 to parts.Count - 1 do
     begin
       dirItem := Trim(parts[i]);
@@ -1719,6 +1733,13 @@ begin
     end;
   end;
 
+  {$IFDEF WINDOWS}
+  dirItem := GetEnvironmentVariable('APPDATA');
+  if dirItem <> '' then
+    LoadThemeDir(IncludeTrailingPathDelimiter(dirItem) + 'floria\themes');
+  if homeDir <> '' then
+    LoadThemeDir(IncludeTrailingPathDelimiter(homeDir) + '.config\floria\themes');
+  {$ELSE}
   if homeDir <> '' then
   begin
     LoadThemeDir(homeDir + '/.config/floria/themes');
@@ -1727,6 +1748,7 @@ begin
 
   LoadThemeDir('/usr/share/floria/themes');
   LoadThemeDir('/etc/floria/themes');
+  {$ENDIF}
 end;
 
 function TFtThemeManager.GetCornerRadius(): Float64;

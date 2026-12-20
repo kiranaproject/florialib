@@ -59,6 +59,13 @@ procedure PrintBenchReport(const ASamples: TBenchSampleArray; ABaseline: TDictio
 
 implementation
 
+{$IFDEF WINDOWS}
+function win_QueryPerformanceCounter(ACount: Pointer): Int32; cdecl; external 'kernel32' name 'QueryPerformanceCounter';
+function win_QueryPerformanceFrequency(AFreq: Pointer): Int32; cdecl; external 'kernel32' name 'QueryPerformanceFrequency';
+
+var
+  GPerfFreq: Int64 = 0;
+{$ELSE}
 type
   TTimeSpec = record
     tv_sec : Int64;
@@ -69,12 +76,26 @@ function libc_clock_gettime(AClkId: Int32; ATs: Pointer): Int32; external 'c' na
 
 const
   CLOCK_MONOTONIC_ID = 1;
+{$ENDIF}
 
 var
   GChecksum: Float64 = 0.0;
   GCssSample: string = '';
 
 function NowNs(): UInt64;
+{$IFDEF WINDOWS}
+var
+  cnt: Int64;
+begin
+  if GPerfFreq = 0 then
+    win_QueryPerformanceFrequency(@GPerfFreq);
+  cnt := 0;
+  if (GPerfFreq > 0) and (win_QueryPerformanceCounter(@cnt) <> 0) then
+    Result := UInt64(Round(Float64(cnt) * 1000000000.0 / Float64(GPerfFreq)))
+  else
+    Result := GetTickCount64() * UInt64(1000000);
+end;
+{$ELSE}
 var
   ts: TTimeSpec;
 begin
@@ -85,6 +106,7 @@ begin
   else
     Result := GetTickCount64() * UInt64(1000000);
 end;
+{$ENDIF}
 
 function ShouldRunSuite(const AFilter, ASuite: string): Boolean;
 begin

@@ -27,9 +27,13 @@ var
   hb: THarfBuzzEngine;
 begin
   hb := FloriaHarfBuzz();
+  AssertTrue('HarfBuzz singleton created', hb <> nil);
+  {$IFNDEF WINDOWS}
   // libharfbuzz.so.0 should be present on standard Linux installations
   AssertTrue('HarfBuzz available', hb.Available);
-  AssertTrue('Version not empty', Length(hb.Version) > 0);
+  {$ENDIF}
+  if hb.Available then
+    AssertTrue('Version not empty', Length(hb.Version) > 0);
 end;
 
 procedure TFloriaHarfBuzzTest.TestShapeLatin();
