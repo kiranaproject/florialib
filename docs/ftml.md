@@ -52,7 +52,7 @@ Generated units invoke `RegisterFTMLResource()` during `initialization` so `TFtF
 
 ## 5. Building & Evolution
 
-Ensure `floriajs` (`0.3.1-SNAPSHOT` or matching version) is installed in `~/.pasbuild/repository/` before compiling `floria-ftml`:
+Ensure `floriajs` (`0.2.2` or matching version) is installed in `~/.pasbuild/repository/` before compiling `floria-ftml`:
 
 ```bash
 pasbuild install -m floria-ftml --compiler ~/.local/bin/blaise
