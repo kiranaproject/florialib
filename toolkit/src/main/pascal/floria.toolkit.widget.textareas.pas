@@ -1306,7 +1306,7 @@ begin
       KillFocus();
   end
   // Printable text character input
-  else if (AChar <> '') and (AChar[1] >= #32) and not hasCtrl then
+  else if (AChar <> '') and (AChar[0] >= 32) and not hasCtrl then
   begin
     if not FReadOnly then
       InsertText(AChar);

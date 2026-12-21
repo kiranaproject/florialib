@@ -4569,6 +4569,14 @@ begin
     ta.MouseMove(ta.X + 20, ta.Y + 20);
     ta.MouseUp(ta.X + 20, ta.Y + 20, 1);
     AssertFalse('Gutter click must not select text', ta.HasSelection());
+
+    // Single-byte printable keypresses must not trigger range check error (editable or ReadOnly)
+    ta.Text := '';
+    ta.KeyDown(Ord('a'), 0, 'a');
+    AssertEquals('Editable TextArea inserts single-byte char', 'a', ta.Text);
+    ta.ReadOnly := True;
+    ta.KeyDown(Ord('b'), 0, 'b');
+    AssertEquals('ReadOnly TextArea ignores single-byte char without range error', 'a', ta.Text);
   finally
     ta := nil;
   end;
