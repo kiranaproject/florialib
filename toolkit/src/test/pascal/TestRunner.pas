@@ -4381,6 +4381,7 @@ var
   win: TFtWin32Window;
   btn: TFtButton;
   entry: TFtTextInput;
+  ta: TFtTextArea;
   lparam, res: Int64;
 begin
   FWin32ClickCount := 0;
@@ -4425,6 +4426,19 @@ begin
     AssertTrue('TextInput received focus', win.FocusedWidget = entry);
     win.HandleMessage($0102, Ord('A'), 0, res); // WM_CHAR
     AssertEquals('Typed character inserted into focused TextInput', 'A', entry.Text);
+
+    // 5. TextArea single-byte character input (both editable and ReadOnly)
+    ta := TFtTextArea.Create(win);
+    ta.X := 20;
+    ta.Y := 125;
+    ta.Width := 200;
+    ta.Height := 80;
+    ta.Visible := True;
+    ta.KeyDown(Ord('a'), 0, 'a');
+    AssertEquals('Editable TextArea inserts single-byte char', 'a', ta.Text);
+    ta.ReadOnly := True;
+    ta.KeyDown(Ord('b'), 0, 'b');
+    AssertEquals('ReadOnly TextArea ignores single-byte char without range error', 'a', ta.Text);
   finally
     win := nil;
   end;
