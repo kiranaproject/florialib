@@ -126,6 +126,7 @@ type
     procedure TestPopupMenuCanvasRendering();
     procedure TestMainMenuResizesWithWindow();
     procedure TestOverlayScrollBarFadeAndHover();
+    procedure TestProgressBarGlowAndMarquee();
   end;
 
   TFtSvgTest = class(TTestCase)
@@ -4133,6 +4134,97 @@ begin
     AssertEquals('Leaving scrollbar shrinks HoverProgress back to 0', 0.0, sb.HoverProgress, 1e-4);
   finally
     cont := nil;
+  end;
+end;
+
+procedure TFtDesktopWidgetsTest.TestProgressBarGlowAndMarquee();
+var
+  pb: TFtProgressBar;
+  surfStatic, surfGlow, surfMarquee: TFloriaImage;
+  canvasStatic, canvasGlow, canvasMarquee: TFtCanvasCPU;
+  tStart: UInt64;
+  nextDelay: Int32;
+  active: Boolean;
+  pixStatic, pixGlow, pixMarqMid, pixMarqBg: TBgraPixel;
+  lumStatic, lumGlow: Int32;
+begin
+  pb := TFtProgressBar.CreateBoundsWithOrientation(nil, 10, 10, 200, 18, ftoHorizontal);
+  surfStatic := TFloriaImage.Create(240, 40, fpfBGRA32);
+  surfGlow := TFloriaImage.Create(240, 40, fpfBGRA32);
+  surfMarquee := TFloriaImage.Create(240, 40, fpfBGRA32);
+  canvasStatic := TFtCanvasCPU.Create(surfStatic);
+  canvasGlow := TFtCanvasCPU.Create(surfGlow);
+  canvasMarquee := TFtCanvasCPU.Create(surfMarquee);
+  try
+    AssertTrue('ProgressBar Animated defaults to True', pb.Animated);
+
+    // At 0% (Min), progress bar is idle and StepAnimation returns False with delay -1
+    tStart := GetTickCount64();
+    active := pb.StepAnimation(tStart, nextDelay);
+    AssertFalse('Idle 0% bar does not animate', active);
+    AssertEquals('Idle 0% bar unregisters timed tick', -1, nextDelay);
+
+    // At 60% progress, determinate glow sweep is active during sweep phase and pauses between sweeps
+    pb.Min := 0.0;
+    pb.Max := 100.0;
+    pb.Value := 60.0;
+    tStart := GetTickCount64();
+
+    // Sample midpoint of sweep (~625ms into 1250ms sweep)
+    active := pb.StepAnimation(tStart + 625, nextDelay);
+    AssertTrue('In-progress bar animates during glow sweep', active);
+
+    // Render with Animated=False vs Animated=True at midpoint of sweep
+    pb.Animated := False;
+    canvasStatic.Clear(0.1, 0.1, 0.1);
+    pb.Draw(canvasStatic);
+
+    pb.Animated := True;
+    pb.StepAnimation(GetTickCount64() + 625, nextDelay);
+    canvasGlow.Clear(0.1, 0.1, 0.1);
+    pb.Draw(canvasGlow);
+
+    // Center of filled portion (fill is x=11..129, center ~70, y=19)
+    pixStatic := surfStatic.GetPixel(70, 19);
+    pixGlow := surfGlow.GetPixel(70, 19);
+    lumStatic := Int32(pixStatic.R) + Int32(pixStatic.G) + Int32(pixStatic.B);
+    lumGlow := Int32(pixGlow.R) + Int32(pixGlow.G) + Int32(pixGlow.B);
+    AssertTrue('Running glow pulse visibly brightens the filled bar center', lumGlow > lumStatic + 40);
+
+    // During pause window (after 1250ms sweep, before 2200ms cycle end) returns False with positive wake delay
+    active := pb.StepAnimation(GetTickCount64() + 1500, nextDelay);
+    AssertFalse('Bar rests during inter-sweep pause', active);
+    AssertTrue('Inter-sweep pause schedules wake delay', nextDelay > 0);
+
+    // At 100% (Max), progress bar stops animating (zero idle CPU)
+    pb.Value := 100.0;
+    active := pb.StepAnimation(GetTickCount64() + 100, nextDelay);
+    AssertFalse('Completed 100% bar stops animating', active);
+    AssertEquals('Completed 100% bar unregisters timed tick', -1, nextDelay);
+
+    // Indeterminate mode animates continuously and renders glowing marquee block
+    pb.Indeterminate := True;
+    active := pb.StepAnimation(GetTickCount64() + 800, nextDelay);
+    AssertTrue('Indeterminate marquee animates continuously', active);
+    canvasMarquee.Clear(0.1, 0.1, 0.1);
+    pb.Draw(canvasMarquee);
+    pixMarqMid := surfMarquee.GetPixel(110, 19);
+    pixMarqBg := surfMarquee.GetPixel(15, 19);
+    AssertTrue('Indeterminate marquee renders visible luminous block near center at half cycle',
+      (pixMarqMid.R <> pixMarqBg.R) or (pixMarqMid.G <> pixMarqBg.G) or (pixMarqMid.B <> pixMarqBg.B));
+
+    // Hiding widget stops animation immediately
+    pb.Visible := False;
+    active := pb.StepAnimation(GetTickCount64() + 900, nextDelay);
+    AssertFalse('Hidden progress bar stops animating', active);
+  finally
+    canvasMarquee := nil;
+    canvasGlow := nil;
+    canvasStatic := nil;
+    surfMarquee := nil;
+    surfGlow := nil;
+    surfStatic := nil;
+    pb := nil;
   end;
 end;
 

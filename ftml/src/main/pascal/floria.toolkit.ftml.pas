@@ -1386,6 +1386,12 @@ begin
     end;
     frac := AItem.GetPropertyAsNumber('value', 0.0);
     TFtProgressBar(W).Value := frac;
+    if AItem.HasProperty('indeterminate') then
+      TFtProgressBar(W).Indeterminate := AItem.GetPropertyAsBoolean('indeterminate', False);
+    if AItem.HasProperty('animated') then
+      TFtProgressBar(W).Animated := AItem.GetPropertyAsBoolean('animated', True);
+    if AItem.HasProperty('showText') then
+      TFtProgressBar(W).ShowText := AItem.GetPropertyAsBoolean('showText', False);
   end;
   if code = 14 then
   begin
@@ -3013,6 +3019,10 @@ begin
           TFtProgressBar(W).Value := curVal;
           FBindings[i].LastValue := curVal;
         end;
+        if item.HasProperty('indeterminate') then
+          TFtProgressBar(W).Indeterminate := item.GetPropertyAsBoolean('indeterminate', False);
+        if item.HasProperty('animated') then
+          TFtProgressBar(W).Animated := item.GetPropertyAsBoolean('animated', True);
       end
       else if W is TFtUrlBar then
       begin
