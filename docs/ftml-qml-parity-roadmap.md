@@ -1,18 +1,21 @@
 # FTML QML-Parity Evolution Roadmap
 
-This specification defines the staged engineering plan to expand Floria Toolkit Markup Language (`floriajs/floria.ftml.*` and `florialib/floria-ftml`) toward QML-level declarative UI composition, component encapsulation, data-driven instantiation, and animation support on top of the ES module system in `floriajs`.
+This specification defines the staged engineering plan to expand Floria Toolkit Markup Language (`florialib/ftml`: `Floria.FTML.*` and `Floria.Toolkit.FTML*`) toward QML-level declarative UI composition, component encapsulation, data-driven instantiation, and animation support on top of the ES module system and bytecode VM in `floriajs`.
+
+> [!NOTE]
+> As of `florialib` `0.5.0-SNAPSHOT` and `floriajs` `0.3.1-SNAPSHOT`, all FTML AST, parser, binding, and engine units (`Floria.FTML.AST`, `Floria.FTML.Parser`, `Floria.FTML.Types`, `Floria.FTML.Binding`, `Floria.FTML.Engine`) reside inside `florialib/ftml` (`floria-ftml`). `floriajs` provides the standalone JavaScript engine, lexer, `TFloriaJSParser` base class, ES module registry, compiler, and bytecode VM.
 
 ---
 
 ## Current Baseline
 
-The existing pipeline splits responsibilities cleanly between `floriajs` (parsing, ES module execution, reactive bytecode bindings) and `floria-ftml` (resource bundling and widget instantiation):
+The pipeline splits responsibilities between `floriajs` (JavaScript lexer, base parser, ES module execution, compiler, and bytecode VM) and `floria-ftml` (FTML AST/parser, reactive runtime, resource bundling, and widget instantiation):
 
 | Layer | File / Unit | Current Capability | Current Limit |
 |---|---|---|---|
-| Parser | `floria.js.parser.pas` (`ParseFTMLComponent`, `ParseFTMLBody`) | Single root component, nested child components, `id`, dotted properties, `property <type> <name>: <expr>`, `on*` / `*.on*` signal blocks, `function` declarations | Rejects header `import` statements; consumes and discards `property` type keywords; no `alias`, `readonly`, `required`, `default property`, or `signal` syntax |
-| ES Modules | `floria.js.module.pas`, `floria.js.core.pas` (`SetModuleLoader`, `EvaluateModule`, `TDynamicImporter`, `import.meta`) | ES module records, live bindings, namespace objects, dynamic `import()`, `with` import attributes | Not wired into `TFloriaFTMLEngine` document parsing or `FTML` resource resolution |
-| FTML Engine | `floria.ftml.engine.pas` (`TFloriaFTMLEngine`), `floria.ftml.binding.pas` (`TFloriaFTMLBindingManager`) | Bytecode-compiled reactive bindings (`MaxCascadeDepth = 100`), dependency tracking, `Component.onCompleted`, `<prop>Changed`, semantic `anchors.*` | Single document per engine; `id`s registered in document and shared global environments; no sub-component templates or dynamic scopes |
+| Parser | `floria.ftml.parser.pas` (`TFloriaFTMLParser`: `ParseFTMLComponent`, `ParseFTMLBody`) | Single root component, nested child components, `id`, dotted properties, `property <type> <name>: <expr>`, `on*` / `*.on*` signal blocks, `function` declarations | Historical baseline prior to Phases 1–5; Phases 1–5 are implemented in `florialib/ftml` |
+| ES Modules | `floria.js.module.pas`, `floria.js.core.pas` (`SetModuleLoader`, `EvaluateModule`, `TDynamicImporter`, `import.meta`) | ES module records, live bindings, namespace objects, dynamic `import()`, `with` import attributes | Wired into `TFloriaFTMLEngine` in `florialib/ftml` |
+| FTML Engine | `floria.ftml.engine.pas` (`TFloriaFTMLEngine`), `floria.ftml.binding.pas` (`TFloriaFTMLBindingManager`) | Bytecode-compiled reactive bindings (`MaxCascadeDepth = 100`), AOT snippets, dependency tracking, `Component.onCompleted`, `<prop>Changed`, semantic `anchors.*` | Implemented in `florialib/ftml` |
 | Toolkit Bridge | `floria.toolkit.ftml.pas` (`TFtFTMLHost`, `TFtFTMLWindow`, `TFtFTMLForm`, `TFtFTMLSignalBridge`) | Static tree build in `BuildWidgetTree`, scalar updates in `SyncProperties`, signal forwarding, `FTML_DESIGN_DIR` override | No runtime child widget creation/removal after initial load; no animation loop or JS timer/microtask pump integration |
 | Embedder | `floria.toolkit.ftml.embed.pas` (`TFtFTMLEmbedder`), `tools/ftml-embed/src/main/pascal/ftml_embed.pas` | Bundles `.ftml` designs into `.res` archives or Pascal units registered in `Floria.Toolkit.FTML.Res` | Bundles standalone form files via `ReadComponentRes`; does not package or resolve relative `.ftml`/`.js`/`.mjs` module imports |
 
@@ -155,7 +158,6 @@ Close remaining ergonomics gaps between Pascal host code and declarative FTML ma
 
 ## Verification Criteria per Phase
 
-- **Parser & AST unit tests (`floriajs`)**: Valid and invalid syntax tests in `floriajs/src/test/pascal/TestRunner.pas` for `import`, `alias`, `signal`, `required`, `default property`, `State`, `Behavior`, and `Component` blocks, verifying diagnostic line/column errors for malformed input.
-- **Engine & lifetime tests (`floriajs`)**: Load/reload/unload cycles under `Component`, `Repeater`, `Loader`, and `import` graphs asserting zero leaked environments, items, or AST nodes when switching documents cleanly.
-- **Toolkit integration & layout tests (`floria-ftml`)**: FPCUnit tests in `florialib/floria-ftml/src/test/pascal/TestRunner.pas` verifying relative resource resolution (`FTML_DESIGN_DIR` override and `Floria.Toolkit.FTML.Res` fallback), dynamic widget insertion/removal, `Repeater` relayout inside `TFtFlexBox`/`TFtGrid`, and animation tick updates.
+- **Parser, AST, engine, and lifetime tests (`floria-ftml`)**: Unit tests in `florialib/ftml/src/test/pascal/floria.ftml.test.pas` covering `TFloriaFTMLParser`, `import`, `alias`, `signal`, `required`, `default property`, `State`, `Behavior`, `Component`, `Repeater`, `Loader`, and reload/reclamation lifecycles.
+- **Toolkit integration & layout tests (`floria-ftml`)**: Tests in `florialib/ftml/src/test/pascal/TestRunner.pas` verifying relative resource resolution (`FTML_DESIGN_DIR` override and `Floria.Toolkit.FTML.Res` fallback), dynamic widget insertion/removal, `Repeater` relayout inside `TFtFlexBox`/`TFtGrid`, and animation tick updates.
 - **Application pilot refactoring**: Validate Phase 1–3 by splitting `configsama/src/main/ftml/configsama.ftml` into modular `.ftml` components, JS data models, and `Repeater` cards with identical runtime layout behavior.

@@ -1,17 +1,24 @@
 # FTML Declarative Runtime (`floria-ftml`)
 
-`floria-ftml` (`ftml/`) provides an optional declarative UI layer over `floria-toolkit` powered by the external `floriajs` engine (`TFloriaFTMLEngine`, `TFloriaFTMLItem`). Core `floria-toolkit` applications remain decoupled from `floria-ftml` and do not require `floriajs` unless using FTML.
+`floria-ftml` (`ftml/`) provides the optional declarative UI layer over `floria-toolkit`, powered by the standalone `floriajs` JavaScript engine. `floria-ftml` owns the complete FTML stack — AST (`Floria.FTML.AST`), parser (`Floria.FTML.Parser`), reactive item/binding runtime (`Floria.FTML.Types`, `Floria.FTML.Binding`, `Floria.FTML.Engine`), and toolkit widget bridge (`Floria.Toolkit.FTML`, `Floria.Toolkit.FTML.Res`). Core `floria-toolkit` applications remain decoupled from `floria-ftml` and do not require `floriajs` unless using FTML.
 
 ---
 
-## 1. Units & Tooling
+## 1. Units and Tooling
 
 | Component | Path | Responsibility |
 |---|---|---|
-| `Floria.Toolkit.FTML` | [`ftml/src/main/pascal/floria.toolkit.ftml.pas`](../ftml/src/main/pascal/floria.toolkit.ftml.pas) | `TFtFTMLHost`, `TFtFTMLWindow`, `TFtFTMLForm`, `TFtFTMLSignalBridge`, `ReadComponentRes`, `InitComponentRes` |
+| `Floria.FTML.AST` | [`ftml/src/main/pascal/floria.ftml.ast.pas`](../ftml/src/main/pascal/floria.ftml.ast.pas) | Declarative component AST (`TFloriaFTMLComponent`, properties, signal declarations/handlers, imports) |
+| `Floria.FTML.Parser` | [`ftml/src/main/pascal/floria.ftml.parser.pas`](../ftml/src/main/pascal/floria.ftml.parser.pas) | `TFloriaFTMLParser` (`class(TFloriaJSParser)`) parsing FTML components and header imports |
+| `Floria.FTML.Types` | [`ftml/src/main/pascal/floria.ftml.types.pas`](../ftml/src/main/pascal/floria.ftml.types.pas) | `TFloriaFTMLItem` hierarchy, anchors, signals, built-in elements, binding/engine interfaces |
+| `Floria.FTML.Binding` | [`ftml/src/main/pascal/floria.ftml.binding.pas`](../ftml/src/main/pascal/floria.ftml.binding.pas) | `TFloriaFTMLBinding`, `TFloriaFTMLBindingManager`, dependency tracking, AOT binding snippets |
+| `Floria.FTML.Engine` | [`ftml/src/main/pascal/floria.ftml.engine.pas`](../ftml/src/main/pascal/floria.ftml.engine.pas) | `TFloriaFTMLEngine` document parsing, template imports, instantiation, binding setup, lifecycle |
+| `Floria.Toolkit.FTML` | [`ftml/src/main/pascal/floria.toolkit.ftml.pas`](../ftml/src/main/pascal/floria.toolkit.ftml.pas) | `TFtFTMLHost`, `TFtFTMLWindow`, `TFtFTMLForm`, `TFtFTMLSignalBridge`, `ReadComponentRes`, `InitComponentRes`, plus re-exports of public `Floria.FTML.*` types |
 | `Floria.Toolkit.FTML.Res` | [`ftml/src/main/pascal/floria.toolkit.ftml.res.pas`](../ftml/src/main/pascal/floria.toolkit.ftml.res.pas) | Process-wide embedded `.ftml` / `.js` / `.mjs` resource registry |
 | `Floria.Toolkit.FTML.Embed` | [`tools/ftml-embed/src/main/pascal/floria.toolkit.ftml.embed.pas`](../tools/ftml-embed/src/main/pascal/floria.toolkit.ftml.embed.pas) | `TFtFTMLEmbedder` and `CompileFTMLToUnit()` code generator |
 | `ftml_embed` CLI | [`tools/ftml-embed/src/main/pascal/ftml_embed.pas`](../tools/ftml-embed/src/main/pascal/ftml_embed.pas) | Generates Pascal resource units from `.ftml` and script inputs |
+
+For core AST, parser, item, binding, and engine signatures, see [FTML Core API Reference](ftml-api.md).
 
 ---
 
@@ -50,13 +57,13 @@ Generated units invoke `RegisterFTMLResource()` during `initialization` so `TFtF
 
 ---
 
-## 5. Building & Evolution
+## 5. Building and Evolution
 
 Ensure `floriajs` (`0.3.1-SNAPSHOT` or matching version) is installed in `~/.pasbuild/repository/` before compiling `floria-ftml`:
 
 ```bash
-pasbuild install -m floria-ftml --compiler ~/.local/bin/blaise
-DISPLAY=:0 pasbuild test -m floria-ftml --compiler ~/.local/bin/blaise
+pasbuild install -m ftml
+pasbuild test-compile -m ftml && DISPLAY=:0 ./ftml/target/TestRunner
 ```
 
-Planned component imports, repeaters, and animation extensions are specified in [FTML QML-Parity Evolution Roadmap](ftml-qml-parity-roadmap.md).
+Language and API details live in [FTML Core API Reference](ftml-api.md), and the QML-parity design specification is documented in [FTML QML-Parity Evolution Roadmap](ftml-qml-parity-roadmap.md).

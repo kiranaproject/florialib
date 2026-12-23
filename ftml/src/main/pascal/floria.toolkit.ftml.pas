@@ -17,6 +17,8 @@ interface
 uses
   Classes, SysUtils, Math, Generics.Collections, StrUtils, DateUtils, IO.Files,
   floriajs,
+  Floria.FTML.AST, Floria.FTML.Parser, Floria.FTML.Types,
+  Floria.FTML.Binding, Floria.FTML.Engine,
   Floria.Toolkit,
   Floria.Toolkit.Types, Floria.Toolkit.Widget, Floria.Toolkit.Window,
   Floria.Toolkit.Widget.Texts, Floria.Toolkit.Widget.Buttons,
@@ -34,6 +36,25 @@ uses
   Floria.Toolkit.FTML.Res;
 
 type
+  { Re-exported FTML core types }
+  TFloriaFTMLComponent      = Floria.FTML.AST.TFloriaFTMLComponent;
+  TFloriaFTMLParser         = Floria.FTML.Parser.TFloriaFTMLParser;
+  TFloriaFTMLItem           = Floria.FTML.Types.TFloriaFTMLItem;
+  TFloriaFTMLItemClass      = Floria.FTML.Types.TFloriaFTMLItemClass;
+  TFloriaFTMLContainer      = Floria.FTML.Types.TFloriaFTMLContainer;
+  TFloriaFTMLRectangle      = Floria.FTML.Types.TFloriaFTMLRectangle;
+  TFloriaFTMLPanel          = Floria.FTML.Types.TFloriaFTMLPanel;
+  TFloriaFTMLText           = Floria.FTML.Types.TFloriaFTMLText;
+  TFloriaFTMLButton         = Floria.FTML.Types.TFloriaFTMLButton;
+  TFloriaFTMLTextInput      = Floria.FTML.Types.TFloriaFTMLTextInput;
+  TFloriaFTMLColumn         = Floria.FTML.Types.TFloriaFTMLColumn;
+  TFloriaFTMLRow            = Floria.FTML.Types.TFloriaFTMLRow;
+  IFloriaFTMLBindingManager = Floria.FTML.Types.IFloriaFTMLBindingManager;
+  IFloriaFTMLEngineContext  = Floria.FTML.Types.IFloriaFTMLEngineContext;
+  TFloriaFTMLBinding        = Floria.FTML.Binding.TFloriaFTMLBinding;
+  TFloriaFTMLBindingManager = Floria.FTML.Binding.TFloriaFTMLBindingManager;
+  TFloriaFTMLEngine         = Floria.FTML.Engine.TFloriaFTMLEngine;
+
   { Forward Declarations }
   TFtFTMLHost = class;
   TFtFTMLWindow = class;

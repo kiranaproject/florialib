@@ -6,7 +6,8 @@ uses
   floriajs,
   Floria.Toolkit,
   Floria.Toolkit.FTML.Res,
-  Floria.Toolkit.FTML;
+  Floria.Toolkit.FTML,
+  Floria.FTML.Test;
 
 type
   { Test 9: Declarative FTML Host, Bindings & Signals }
@@ -1551,6 +1552,12 @@ begin
 end;
 
 begin
+  RegisterTest(TFloriaFTMLParserTest);
+  RegisterTest(TFloriaFTMLTypesTest);
+  RegisterTest(TFloriaFTMLBindingTest);
+  RegisterTest(TFloriaFTMLEngineTest);
+  RegisterTest(TFloriaFTMLAnchorsAndLayoutsTest);
+  RegisterTest(TFloriaFTMLLifecycleTest);
   RegisterTest(TFTMLIntegrationTest);
   Halt(RunAll());
 end.

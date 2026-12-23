@@ -36,7 +36,8 @@ Developed by **Dio Affriza**, licensed under the **Mozilla Public License 2.0 (M
 |---|---|
 | [**Architecture Overview**](architecture.md) | Subsystem layering, dependency rules, generated/first-party code, ARC lifetime, threading, and versioning. |
 | [**GUI Toolkit Guide**](toolkit.md) | `floria-toolkit` windows, X11/EGL backends, widgets, CSS caching, flex/grid layout batching, dialogs, and bundled resources. |
-| [**FTML Declarative Runtime Guide**](ftml.md) | `floria-ftml` widget hosting, reactive `floriajs` property sync, signal bridging, and `ftml_embed` resource generation. |
+| [**FTML Declarative Runtime Guide**](ftml.md) | `floria-ftml` core FTML units (`Floria.FTML.*`), widget hosting, reactive property sync, signal bridging, and `ftml_embed` resource generation. |
+| [**FTML Core API Reference**](ftml-api.md) | `TFloriaFTMLParser`, `TFloriaFTMLEngine`, `TFloriaFTMLItem`, `TFloriaFTMLBindingManager`, and core FTML AST/runtime APIs. |
 | [**Benchmarking Guide**](benchmarks.md) | `./build.sh bench` (`tools/bench`) suites, baseline comparison, deterministic checksums, and `tools/pathbench`. |
 | [**CSS Subsystem Guide**](css.md) | Guide to the CSS pipeline: tokenizer, parser, AST, values, properties, selectors, and compiled cascade resolver. |
 | [**XML Subsystem Guide**](xml.md) | Guide to the XML 1.0 tokenizer, DOM tree, entity handling, and `ICSSElement` bridge. |

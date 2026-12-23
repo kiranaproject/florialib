@@ -12,8 +12,9 @@ its own layer, but should not depend on a higher layer.
 
 ```
 +---------------------------------------------------------------+
-| Optional declarative layer: floria-ftml (ftml/, + floriajs),    |
-| tools/ftml-embed (Pascal resource unit generator)             |
+| Optional declarative layer: floria-ftml (ftml/: Floria.FTML.*   |
+| + Floria.Toolkit.FTML*, powered by standalone floriajs),        |
+| tools/ftml-embed (Pascal resource unit generator)               |
 +---------------------------------------------------------------+
 | Desktop GUI toolkit: floria-toolkit (toolkit/)                |
 | Windows, Widgets, Themes/Icons, Dialogs, X11/EGL/XDND         |
@@ -52,7 +53,7 @@ its own layer, but should not depend on a higher layer.
 3. **Only GPU/toolkit presentation units may depend on EGL/GL.** `floria-gpu` owns the core OpenGL/EGL drivers (`Floria.Image.Core` delegates GPU texture cleanup through a registered releaser callback), and `floria-toolkit` implements window presentation (`Floria.Toolkit.Backend.EGL`) on top of `floria-gpu`.
 4. **Only `floria-x11` and `floria-toolkit` backends may perform X11 protocol I/O.** Canvas, image, CSS, and text code must remain display-server agnostic.
 5. **Widget implementations must avoid circular `EGL -> X11 -> Menus` dependencies.** `TFtCustomWindow` exposes virtual hooks (`SetHardwareAccelerated`) so widget units depend only on `Floria.Toolkit.Window`.
-6. **Optional declarative UI layer (`floria-ftml`).** `floria-toolkit` (`toolkit/`) does not depend on `floria-ftml` or `floriajs`, allowing non-FTML consumers to build without `floriajs`.
+6. **Optional declarative UI layer (`floria-ftml`).** `floria-ftml` (`ftml/`) owns the complete FTML stack (`Floria.FTML.*` AST/parser/runtime and `Floria.Toolkit.FTML*` widget bridge) on top of standalone `floriajs`. `floria-toolkit` (`toolkit/`) does not depend on `floria-ftml` or `floriajs`, allowing non-FTML consumers to build without `floriajs`.
 
 The repository is structured as a multi-module PasBuild aggregator
 (`florialib` in root `project.xml`) publishing `floria-core` (`core/`),
