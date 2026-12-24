@@ -56,6 +56,9 @@ const
 
   X11_NOTIFY_DETAIL_POINTER_ROOT = 6;
   X11_NOTIFY_DETAIL_NONE         = 7;
+  X11_NOTIFY_MODE_NORMAL         = 0;
+  X11_NOTIFY_MODE_GRAB           = 1;
+  X11_NOTIFY_MODE_UNGRAB         = 2;
 
 const
   LIBC_F_SETFL    = 4;
@@ -4307,7 +4310,9 @@ begin
     begin
       if not FSyncingFocus then
       begin
-        if (AEvent.Detail <> X11_NOTIFY_DETAIL_POINTER_ROOT) and
+        if (AEvent.Mode <> X11_NOTIFY_MODE_GRAB) and
+           (AEvent.Mode <> X11_NOTIFY_MODE_UNGRAB) and
+           (AEvent.Detail <> X11_NOTIFY_DETAIL_POINTER_ROOT) and
            (AEvent.Detail <> X11_NOTIFY_DETAIL_NONE) then
         begin
           Cli := FindClientByClientWindow(AEvent.Window);

@@ -1629,7 +1629,7 @@ end;
 procedure TX11WMTest.TestFocusInIgnoresPointerRootAndSelf();
 var
   Mgr: TX11WindowManager;
-  Cli1: TX11WMClient;
+  Cli1, Cli2: TX11WMClient;
   Ev: TX11Event;
 begin
   Mgr := TX11WindowManager.Create(nil, 0);
@@ -1658,6 +1658,20 @@ begin
     Ev.Window := 7101;
     Mgr.ProcessEvent(Ev);
     AssertSame('Active client unchanged while syncing', Cli1, Mgr.ActiveClient);
+
+    Mgr.SyncingFocus := False;
+    Cli2 := Mgr.ManageWindow(7102);
+    FillByte(Ev, SizeOf(Ev), 0);
+    Ev.Kind := xekFocusIn;
+    Ev.Detail := 0;
+    Ev.Mode := X11_NOTIFY_MODE_GRAB;
+    Ev.Window := 7102;
+    AssertTrue('NotifyGrab FocusIn consumed', Mgr.ProcessEvent(Ev));
+    AssertSame('Active client unchanged on NotifyGrab FocusIn', Cli1, Mgr.ActiveClient);
+
+    Ev.Mode := X11_NOTIFY_MODE_UNGRAB;
+    AssertTrue('NotifyUngrab FocusIn consumed', Mgr.ProcessEvent(Ev));
+    AssertSame('Active client unchanged on NotifyUngrab FocusIn', Cli1, Mgr.ActiveClient);
   finally
     Mgr := nil;
   end;

@@ -4,7 +4,7 @@ program TestRunner;
 uses
   Floria.DynLib, Classes, SysUtils, Math, Floria.Geometry, Floria.Blend, blaise.testing, blaise.testing.runner.text,
   {$IFNDEF WINDOWS}
-  Floria.X11.Wire, Floria.X11.Core,
+  Floria.X11.Wire, Floria.X11.Core, Floria.X11.Keysyms,
   Floria.Toolkit.Backend.X11, Floria.Toolkit.Backend.EGL, Floria.EGL,
   {$ELSE}
   Floria.Toolkit.Backend.Win32,
@@ -220,6 +220,7 @@ type
   private
     procedure HandlePopupClick(Sender: TObject; X, Y, Button: Int32);
     procedure HandlePopupDismiss(Sender: TObject);
+    procedure HandlePopupMenuItemClick(Sender: TObject);
   published
     procedure TestDismissNotifiesAndReleasesTheGrab();
     procedure TestTheHandlerRunsAfterTheGrabIsReleased();
@@ -228,6 +229,8 @@ type
     procedure TestOutsideClickDismissesANonMenuPopup();
     procedure TestClickInsideANonMenuPopupDoesNotDismiss();
     procedure TestGrabBeforeMappingIsDeferredUntilViewable();
+    procedure TestPopupMenuPreservesParentFocusAndHandlesKeyboard();
+    procedure TestMainMenuKeyboardLeftRightSwitchesMenus();
   end;
 
   TFtRoundedInputRegionTest = class(TTestCase)
@@ -294,6 +297,7 @@ type
     procedure TestMimeAndModifierActions();
     procedure TestWidgetHitTestAndDropHighlight();
     procedure TestNotebookOnTabCloseCancel();
+    procedure TestNotebookAutoHideSingleTab();
   end;
 
   TFtMenuDisabledTest = class(TTestCase)
@@ -6726,6 +6730,7 @@ var
   GPopupClicks: Int32;
   GPopupDismissals: Int32;
   GGrabHeldDuringDismiss: Boolean;
+  GPopupMenuActivated: Int32;
 
 procedure TFtPopupDismissTest.HandlePopupClick(Sender: TObject; X, Y, Button: Int32);
 begin
@@ -6738,6 +6743,52 @@ begin
   // The contract: the grab is released before the handler runs, so a handler that
   // frees the window cannot leave the pointer captured.
   GGrabHeldDuringDismiss := GGrabbedPopupWindow() <> nil;
+end;
+
+procedure TFtPopupDismissTest.HandlePopupMenuItemClick(Sender: TObject);
+begin
+  Inc(GPopupMenuActivated);
+end;
+
+function FindKeycodeForKeysym(ATargetKeysym: UInt32): Byte;
+var
+  kc: Int32;
+begin
+  Result := 0;
+  for kc := 8 to 255 do
+    if LookupKeySym(Byte(kc), 0) = ATargetKeysym then
+      Exit(Byte(kc));
+end;
+
+procedure SendKeyPress(AWindow: TFtCustomWindow; AKeysym: UInt32);
+var
+  evRaw: array[0..31] of Byte;
+  winId: UInt32;
+  kc: Byte;
+  cookie: TX11Cookie;
+  reply: Floria.X11.Wire.TBytes;
+  err: TX11RawError;
+begin
+  winId := UInt32(UInt(AWindow.GetNativeHandle()));
+  kc := FindKeycodeForKeysym(AKeysym);
+  if (winId = 0) or (kc = 0) or not Assigned(GConnection) then Exit;
+
+  FillByte(evRaw, SizeOf(evRaw), 0);
+  evRaw[0] := X11_EV_KEY_PRESS;
+  evRaw[1] := kc;
+  evRaw[12] := Byte(winId and $FF);
+  evRaw[13] := Byte((winId shr 8) and $FF);
+  evRaw[14] := Byte((winId shr 16) and $FF);
+  evRaw[15] := Byte((winId shr 24) and $FF);
+  evRaw[30] := 1; // same_screen = 1
+
+  X11SendEvent32(GConnection, winId, False, X11_EVENT_MASK_KEY_PRESS, @evRaw[0]);
+  GConnection.Flush();
+
+  if GConnection.SendRequest(43, 0, nil, 0, xrkReply, cookie) then
+    GConnection.AwaitReply(cookie, reply, err);
+
+  FtBackendProcessEvents();
 end;
 
 // Sends a synthetic button press to AWindow. Synthetic events are enough here: the
@@ -6964,6 +7015,161 @@ begin
   finally
     win.UngrabInput();
     win := nil;
+  end;
+end;
+
+procedure TFtPopupDismissTest.TestPopupMenuPreservesParentFocusAndHandlesKeyboard();
+var
+  mainWin: TFtCustomWindow;
+  popup: TFtContextMenu;
+  mainId, popupId, focusWin: UInt32;
+  revertTo: Byte;
+  waited: Int32;
+begin
+  GPopupMenuActivated := 0;
+  mainWin := FtCreateWindow(320, 200, 'popup-focus-parent', ftwtNormal);
+  AssertNotNull('main window created', mainWin);
+  popup := TFtContextMenu.Create(mainWin);
+  try
+    popup.AddItem('First', @HandlePopupMenuItemClick);
+    popup.AddItem('Second');
+
+    mainWin.Show();
+    mainId := UInt32(UInt(mainWin.GetNativeHandle()));
+    waited := 0;
+    while waited < 2000 do
+    begin
+      FtBackendProcessEvents();
+      X11SetInputFocus(GConnection, mainId, X11_INPUT_FOCUS_PTR_ROOT, X11_CURRENT_TIME);
+      GConnection.Flush();
+      focusWin := X11GetInputFocusSync(GConnection, revertTo);
+      if focusWin = mainId then
+        Break;
+      Sleep(10);
+      Inc(waited, 10);
+    end;
+    mainWin.BringToFront();
+    FtBackendProcessEvents();
+
+    focusWin := X11GetInputFocusSync(GConnection, revertTo);
+    AssertEquals('main window holds X11 input focus before popup', Int64(mainId), Int64(focusWin));
+    AssertSame('GActiveWindow is main window before popup', mainWin, GActiveWindow);
+
+    popup.Popup(120, 120);
+    FtBackendProcessEvents();
+    popupId := UInt32(UInt(TFtCustomWindow(popup.PopupWindow).GetNativeHandle()));
+    AssertTrue('popup window handle assigned', popupId <> 0);
+    AssertTrue('popup menu is open', popup.IsOpen);
+
+    // Opening a popup menu must not steal X11 focus or GActiveWindow from the parent window.
+    focusWin := X11GetInputFocusSync(GConnection, revertTo);
+    AssertEquals('X11 input focus remains on parent window while popup menu is open',
+      Int64(mainId), Int64(focusWin));
+    AssertTrue('X11 input focus did not move to popup window', focusWin <> popupId);
+    AssertSame('GActiveWindow remains parent window while popup menu is open',
+      mainWin, GActiveWindow);
+
+    // Keyboard navigation still controls the menu while parent keeps focus.
+    SendKeyPress(TFtCustomWindow(popup.PopupWindow), XK_Down);
+    AssertEquals('Down arrow selects first item', 0, popup.HoverIndex);
+    SendKeyPress(TFtCustomWindow(popup.PopupWindow), XK_Return);
+    AssertEquals('Return activates selected menu item', 1, GPopupMenuActivated);
+    AssertFalse('Menu closes after item activation', popup.IsOpen);
+
+    focusWin := X11GetInputFocusSync(GConnection, revertTo);
+    AssertEquals('X11 input focus stays on parent window after menu closes',
+      Int64(mainId), Int64(focusWin));
+  finally
+    if popup.IsOpen then
+      popup.DismissAll();
+    popup := nil;
+    mainWin := nil;
+  end;
+end;
+
+procedure TFtPopupDismissTest.TestMainMenuKeyboardLeftRightSwitchesMenus();
+var
+  mainWin: TFtCustomWindow;
+  menuBar: TFtMainMenu;
+  filePop, editPop, viewPop: TFtContextMenu;
+  mainId, focusWin: UInt32;
+  revertTo: Byte;
+  waited: Int32;
+begin
+  GPopupMenuActivated := 0;
+  mainWin := FtCreateWindow(400, 240, 'mainmenu-kbd-nav', ftwtNormal);
+  AssertNotNull('main window created', mainWin);
+  menuBar := TFtMainMenu.Create(mainWin);
+  try
+    filePop := menuBar.AddMenu('File');
+    filePop.AddItem('New');
+    editPop := menuBar.AddMenu('Edit');
+    editPop.AddItem('Copy', @HandlePopupMenuItemClick);
+    viewPop := menuBar.AddMenu('View');
+    viewPop.AddItem('Refresh');
+
+    mainWin.Show();
+    mainId := UInt32(UInt(mainWin.GetNativeHandle()));
+    waited := 0;
+    while waited < 2000 do
+    begin
+      FtBackendProcessEvents();
+      X11SetInputFocus(GConnection, mainId, X11_INPUT_FOCUS_PTR_ROOT, X11_CURRENT_TIME);
+      GConnection.Flush();
+      focusWin := X11GetInputFocusSync(GConnection, revertTo);
+      if focusWin = mainId then
+        Break;
+      Sleep(10);
+      Inc(waited, 10);
+    end;
+    mainWin.BringToFront();
+    FtBackendProcessEvents();
+
+    // Open File menu (index 0)
+    menuBar.OpenMenuAt(0, False);
+    FtBackendProcessEvents();
+    AssertEquals('File menu is active', 0, menuBar.ActiveIndex);
+    AssertTrue('File dropdown is open', filePop.IsOpen);
+
+    // Right arrow moves from File -> Edit and selects its first item
+    SendKeyPress(TFtCustomWindow(filePop.PopupWindow), XK_Right);
+    AssertEquals('Right arrow moved active menu to Edit', 1, menuBar.ActiveIndex);
+    AssertFalse('File dropdown closed', filePop.IsOpen);
+    AssertTrue('Edit dropdown opened', editPop.IsOpen);
+    AssertEquals('First item in Edit selected', 0, editPop.HoverIndex);
+
+    // Right arrow moves Edit -> View
+    SendKeyPress(TFtCustomWindow(editPop.PopupWindow), XK_Right);
+    AssertEquals('Right arrow moved active menu to View', 2, menuBar.ActiveIndex);
+    AssertTrue('View dropdown opened', viewPop.IsOpen);
+
+    // Right arrow wraps View -> File
+    SendKeyPress(TFtCustomWindow(viewPop.PopupWindow), XK_Right);
+    AssertEquals('Right arrow wrapped to File', 0, menuBar.ActiveIndex);
+    AssertTrue('File dropdown reopened', filePop.IsOpen);
+
+    // Left arrow wraps File -> View
+    SendKeyPress(TFtCustomWindow(filePop.PopupWindow), XK_Left);
+    AssertEquals('Left arrow wrapped to View', 2, menuBar.ActiveIndex);
+    AssertTrue('View dropdown opened via Left', viewPop.IsOpen);
+
+    // Left arrow moves View -> Edit
+    SendKeyPress(TFtCustomWindow(viewPop.PopupWindow), XK_Left);
+    AssertEquals('Left arrow moved to Edit', 1, menuBar.ActiveIndex);
+    AssertTrue('Edit dropdown opened via Left', editPop.IsOpen);
+
+    // Parent window still holds X11 input focus throughout menu switching
+    focusWin := X11GetInputFocusSync(GConnection, revertTo);
+    AssertEquals('Parent kept X11 focus across menu switches', Int64(mainId), Int64(focusWin));
+
+    // Return activates Edit -> Copy
+    SendKeyPress(TFtCustomWindow(editPop.PopupWindow), XK_Return);
+    AssertEquals('Return activated Edit -> Copy', 1, GPopupMenuActivated);
+    AssertEquals('Main menu closed after activation', -1, menuBar.ActiveIndex);
+  finally
+    menuBar.CloseMenu();
+    menuBar := nil;
+    mainWin := nil;
   end;
 end;
 
@@ -7277,6 +7483,43 @@ begin
     AssertEquals('Tab removal prevented when CanClose=False', 2, nb.PageCount);
     nb.DropHighlightIndex := 0;
     AssertEquals('Notebook DropHighlightIndex stored', 0, nb.DropHighlightIndex);
+  finally
+    nb := nil;
+  end;
+end;
+
+procedure TFtXdndTest.TestNotebookAutoHideSingleTab();
+var
+  nb: TFtNotebook;
+  p1, p2: TFtTabPage;
+  inClose: Boolean;
+begin
+  nb := TFtNotebook.Create(nil);
+  try
+    nb.SetBounds(0, 0, 400, 200);
+    nb.AutoHideSingleTab := True;
+
+    p1 := nb.AddTab('One', True);
+    AssertFalse('Tab bar hidden with 1 tab', nb.IsTabBarVisible());
+    AssertEquals('EffectiveTabHeight is 0 with 1 tab', 0.0, nb.EffectiveTabHeight(), 0.001);
+    AssertEquals('Single page Y starts at notebook top', 0, p1.Y);
+    AssertEquals('Single page claims full notebook height', 200, p1.Height);
+    AssertEquals('Hidden tab strip does not hit-test tabs', -1, nb.TabIndexAt(20, 10, inClose));
+
+    p2 := nb.AddTab('Two', True);
+    AssertTrue('Tab bar shown with 2 tabs', nb.IsTabBarVisible());
+    AssertEquals('EffectiveTabHeight equals TabHeight with 2 tabs', nb.TabHeight, nb.EffectiveTabHeight(), 0.001);
+    AssertEquals('Page Y shifted down by TabHeight', Round(nb.TabHeight), p2.Y);
+    AssertEquals('Page height reduced by TabHeight', 200 - Round(nb.TabHeight), p2.Height);
+
+    nb.ShowTabBar := False;
+    AssertFalse('ShowTabBar=False hides tab bar even with 2 tabs', nb.IsTabBarVisible());
+    AssertEquals('Page Y returns to 0 when ShowTabBar=False', 0, p2.Y);
+
+    nb.ShowTabBar := True;
+    nb.RemoveTab(1);
+    AssertFalse('Tab bar hides again when back to 1 tab', nb.IsTabBarVisible());
+    AssertEquals('Remaining page reclaims full height', 200, p1.Height);
   finally
     nb := nil;
   end;

@@ -171,10 +171,6 @@ begin
     FtBackendCleanup();
     FInitialized := False;
   end;
-  if gAppInstance = Self then
-    gAppInstance := nil;
-  if Application = Self then
-    Application := nil;
   inherited Destroy();
 end;
 
@@ -481,10 +477,6 @@ end;
 initialization
 
 finalization
-  if gAppInstance <> nil then
-  begin
-    gAppInstance := nil;
-    gAppInstance := nil;
-  end;
-
+  Application := nil;
+  gAppInstance := nil;
 end.

@@ -46,10 +46,14 @@ type
     FHoveredClose: Boolean;
     FPressedCloseIndex: Int32;
     FDropHighlightIndex: Int32;
+    FShowTabBar: Boolean;
+    FAutoHideSingleTab: Boolean;
     FOnTabChange: TFtTabChangeEvent;
     FOnTabClose: TFtTabCloseEvent;
 
     procedure SetDropHighlightIndex(AValue: Int32);
+    procedure SetShowTabBar(AValue: Boolean);
+    procedure SetAutoHideSingleTab(AValue: Boolean);
     procedure SetActiveIndex(AValue: Int32);
     procedure SetTabHeight(AValue: Float64);
     procedure SetMaxTabWidth(AValue: Float64);
@@ -74,6 +78,8 @@ type
     function GetLeftScrollButtonRect(out BX, BY, BW, BH: Float64): Boolean;
     function GetRightScrollButtonRect(out BX, BY, BW, BH: Float64): Boolean;
     function TabIndexAt(AX, AY: Int32; out InCloseBtn: Boolean): Int32;
+    function IsTabBarVisible(): Boolean;
+    function EffectiveTabHeight(): Float64;
 
     procedure UpdateScrollLimits();
     procedure ScrollBy(ADelta: Float64);
@@ -98,6 +104,8 @@ type
     property PageCount: Int32 read GetPageCount;
     property Pages[AIndex: Int32]: TFtTabPage read GetPage;
     property TabHeight: Float64 read FTabHeight write SetTabHeight;
+    property ShowTabBar: Boolean read FShowTabBar write SetShowTabBar;
+    property AutoHideSingleTab: Boolean read FAutoHideSingleTab write SetAutoHideSingleTab;
     property MaxTabWidth: Float64 read FMaxTabWidth write SetMaxTabWidth;
     property MinTabWidth: Float64 read FMinTabWidth write SetMinTabWidth;
     property ScrollOffset: Float64 read FScrollOffset write SetScrollOffset;
@@ -178,6 +186,8 @@ begin
   FHoveredClose := False;
   FPressedCloseIndex := -1;
   FDropHighlightIndex := -1;
+  FShowTabBar := True;
+  FAutoHideSingleTab := False;
   FOnTabChange := nil;
   FOnTabClose := nil;
   FFocusable := True;
@@ -399,7 +409,7 @@ var
   headerH, pageX, pageY, pageW, pageH: Int32;
 begin
   UpdateScrollLimits();
-  headerH := Round(FTabHeight);
+  headerH := Round(EffectiveTabHeight());
   pageX := X;
   pageY := Y + headerH;
   pageW := Width;
@@ -483,7 +493,7 @@ var
   bx, by, bw, bh: Float64;
 begin
   Result := 0;
-  if not FScrollButtonsVisible then Exit;
+  if (not IsTabBarVisible()) or (not FScrollButtonsVisible) then Exit;
   if GetLeftScrollButtonRect(bx, by, bw, bh) then
     if (AX >= bx) and (AX <= bx + bw) and (AY >= by) and (AY <= by + bh) then
       Exit(1);
@@ -500,6 +510,7 @@ var
 begin
   InCloseBtn := False;
   Result := -1;
+  if not IsTabBarVisible() then Exit;
   if (AY < Y) or (AY > Y + FTabHeight) then Exit;
 
   if ScrollButtonAt(AX, AY) > 0 then Exit;
@@ -550,6 +561,37 @@ begin
   if FTabHeight <> AValue then
   begin
     FTabHeight := AValue;
+    UpdateLayout();
+  end;
+end;
+
+function TFtNotebook.IsTabBarVisible(): Boolean;
+begin
+  Result := FShowTabBar and ((not FAutoHideSingleTab) or (FPages.Count > 1));
+end;
+
+function TFtNotebook.EffectiveTabHeight(): Float64;
+begin
+  if IsTabBarVisible() then
+    Result := FTabHeight
+  else
+    Result := 0.0;
+end;
+
+procedure TFtNotebook.SetShowTabBar(AValue: Boolean);
+begin
+  if FShowTabBar <> AValue then
+  begin
+    FShowTabBar := AValue;
+    UpdateLayout();
+  end;
+end;
+
+procedure TFtNotebook.SetAutoHideSingleTab(AValue: Boolean);
+begin
+  if FAutoHideSingleTab <> AValue then
+  begin
+    FAutoHideSingleTab := AValue;
     UpdateLayout();
   end;
 end;
@@ -797,7 +839,8 @@ begin
   if not Visible then Exit;
 
   // 1. Draw Tab Strip
-  DrawTabStrip(Canvas);
+  if IsTabBarVisible() then
+    DrawTabStrip(Canvas);
 
   // 2. Draw Active Page
   activePage := GetPage(FActiveIndex);
@@ -813,7 +856,7 @@ begin
   if not Visible or not Enabled then Exit;
 
   // Tab strip header area
-  if (AX >= X) and (AX <= X + Width) and (AY >= Y) and (AY <= Y + FTabHeight) then
+  if IsTabBarVisible() and (AX >= X) and (AX <= X + Width) and (AY >= Y) and (AY <= Y + FTabHeight) then
     Exit(Self);
 
   // Body container area: delegate to active page
@@ -832,6 +875,8 @@ var
   btnIdx: Int32;
 begin
   inherited MouseDown(AX, AY, AButton);
+
+  if not IsTabBarVisible() then Exit;
 
   // Mouse wheel over tab strip
   if (AY >= Y) and (AY <= Y + FTabHeight) and (AButton in [4, 5, 6, 7]) then

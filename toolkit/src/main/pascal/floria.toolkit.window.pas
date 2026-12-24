@@ -987,7 +987,8 @@ end;
 
 procedure TFtCustomWindow.BringToFront();
 begin
-  GActiveWindow := Self;
+  if not (FWindowType in [ftwtPopupMenu, ftwtDropdownMenu, ftwtTooltip]) then
+    GActiveWindow := Self;
 end;
 
 procedure TFtCustomWindow.UpdateCursor();

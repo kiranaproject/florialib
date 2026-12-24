@@ -833,7 +833,7 @@ begin
               X11_EVENT_MASK_POINTER_MOTION;
       X11GrabPointerSync(xwin.FConnection, xwin.FWindow, True, mask,
         X11_GRAB_MODE_ASYNC, X11_GRAB_MODE_ASYNC, 0, 0, X11_CURRENT_TIME);
-      X11GrabKeyboardSync(xwin.FConnection, xwin.FWindow, True, X11_CURRENT_TIME,
+      X11GrabKeyboardSync(xwin.FConnection, xwin.FWindow, False, X11_CURRENT_TIME,
         X11_GRAB_MODE_ASYNC, X11_GRAB_MODE_ASYNC);
       xwin.FConnection.Flush();
     end;
@@ -1645,13 +1645,16 @@ begin
   end;
 
   X11ConfigureWindow(FConnection, FWindow, X11_CONFIG_STACK_MODE, [X11_STACK_ABOVE]);
-  X11SetInputFocus(FConnection, FWindow, X11_INPUT_FOCUS_PTR_ROOT, X11_CURRENT_TIME);
-
-  if (atomNetActiveWindow <> 0) and GHasScreen then
+  if not (FWindowType in [ftwtPopupMenu, ftwtDropdownMenu, ftwtTooltip]) then
   begin
-    X11SendClientMessage32(FConnection, GScreenRoot, FWindow, atomNetActiveWindow,
-      X11_EVENT_MASK_SUBSTRUCTURE_REDIRECT or X11_EVENT_MASK_SUBSTRUCTURE_NOTIFY,
-      32, 1, X11_CURRENT_TIME, 0, 0, 0);
+    X11SetInputFocus(FConnection, FWindow, X11_INPUT_FOCUS_PTR_ROOT, X11_CURRENT_TIME);
+
+    if (atomNetActiveWindow <> 0) and GHasScreen then
+    begin
+      X11SendClientMessage32(FConnection, GScreenRoot, FWindow, atomNetActiveWindow,
+        X11_EVENT_MASK_SUBSTRUCTURE_REDIRECT or X11_EVENT_MASK_SUBSTRUCTURE_NOTIFY,
+        32, 1, X11_CURRENT_TIME, 0, 0, 0);
+    end;
   end;
 
   FConnection.Flush();
@@ -1660,6 +1663,7 @@ end;
 procedure TFtX11Window.SetWindowType(AType: TFtWindowType);
 var
   typeAtom: UInt32;
+  wmHints: TX11WMHints;
 begin
   inherited SetWindowType(AType);
   if (FWindow = 0) or (FConnection = nil) then Exit;
@@ -1682,6 +1686,10 @@ begin
   if AType in [ftwtPopupMenu, ftwtDropdownMenu, ftwtTooltip] then
   begin
     X11ChangeWindowAttributes(FConnection, FWindow, X11_CW_OVERRIDE_REDIRECT, [1]);
+    FillByte(wmHints, SizeOf(wmHints), 0);
+    wmHints.Flags := X11_ICCCM_WM_HINT_INPUT;
+    wmHints.Input := 0;
+    X11SetWMHints(FConnection, FWindow, wmHints);
     SetSkipTaskbar(True);
     SetBorderless(True);
   end
@@ -2333,7 +2341,7 @@ begin
 
   if Result then
   begin
-    X11GrabKeyboardSync(FConnection, FWindow, True, X11_CURRENT_TIME,
+    X11GrabKeyboardSync(FConnection, FWindow, False, X11_CURRENT_TIME,
       X11_GRAB_MODE_ASYNC, X11_GRAB_MODE_ASYNC);
     FConnection.Flush();
   end;
@@ -3510,18 +3518,25 @@ begin
           XK_Right:
             if (navPop.HoverIndex >= 0) and (navPop.HoverIndex < navPop.Items.Count) and
                TFtMenuItem(navPop.Items[navPop.HoverIndex]).HasSubMenu() then
-              navPop.ActivateSelected();
+              navPop.ActivateSelected()
+            else if Assigned(TFtContextMenu(GGrabbedPopup).ParentMainMenu) then
+              TFtMainMenu(TFtContextMenu(GGrabbedPopup).ParentMainMenu).OpenNextMenu(True);
           XK_Left:
             if Assigned(navPop.ParentPopupMenu) then
             begin
               navPop.Close();
               if Assigned(navPop.ParentPopupMenu) then
                 navPop.ParentPopupMenu.Invalidate();
-            end;
+            end
+            else if Assigned(navPop.ParentMainMenu) then
+              TFtMainMenu(navPop.ParentMainMenu).OpenPrevMenu(True);
           XK_Return, XK_KP_Enter:
             navPop.ActivateSelected();
         end;
       end
+      else if Assigned(GGrabbedPopupWindow()) and (Self <> GGrabbedPopupWindow()) and
+              (GGrabbedPopupWindow() is TFtX11Window) then
+        TFtX11Window(GGrabbedPopupWindow()).HandleRawEvent(ARaw)
       else if (keysym = XK_Escape) and Assigned(GGrabbedPopupWindow()) then
         DismissGrabbedPopup()
       else if ((keysym = XK_Tab) or (keysym = XK_ISO_Left_Tab)) and
@@ -3546,6 +3561,14 @@ begin
     X11_EV_KEY_RELEASE:
     begin
       GCurrentKeyboardModifiers := ev.State;
+      if Assigned(GGrabbedPopup) and TFtContextMenu(GGrabbedPopup).IsOpen then
+        Exit;
+      if Assigned(GGrabbedPopupWindow()) and (Self <> GGrabbedPopupWindow()) and
+         (GGrabbedPopupWindow() is TFtX11Window) then
+      begin
+        TFtX11Window(GGrabbedPopupWindow()).HandleRawEvent(ARaw);
+        Exit;
+      end;
       keysym := LookupKeySym(ev.Detail, ev.State);
       if Assigned(FFocusedWidget) then
         FFocusedWidget.KeyUp(keysym, ev.State);
@@ -3622,7 +3645,10 @@ begin
           Hide();
       end
       else if (ev.Detail = 32) and (ev.Data32[0] = atomWMTakeFocus) then
-        X11SetInputFocus(FConnection, FWindow, X11_INPUT_FOCUS_PTR_ROOT, ev.Data32[1])
+      begin
+        if not (FWindowType in [ftwtPopupMenu, ftwtDropdownMenu, ftwtTooltip]) then
+          X11SetInputFocus(FConnection, FWindow, X11_INPUT_FOCUS_PTR_ROOT, ev.Data32[1]);
+      end
       else
         HandleXdndClientMessage(ev);
     end;

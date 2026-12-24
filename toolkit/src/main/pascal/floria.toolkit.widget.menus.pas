@@ -126,6 +126,9 @@ type
     procedure Clear();
 
     procedure RecalcLayout();
+    procedure OpenMenuAt(AIndex: Int32; ASelectFirst: Boolean = False);
+    procedure OpenNextMenu(ASelectFirst: Boolean = True);
+    procedure OpenPrevMenu(ASelectFirst: Boolean = True);
     procedure CloseMenu();
 
     procedure SetBounds(AX, AY, AW, AH: Int32); override;
@@ -706,14 +709,14 @@ end;
 
 procedure TFtContextMenu.SelectNext();
 var
-  startIdx, idx, cnt: Int32;
+  step, idx, cnt: Int32;
   item: TFtMenuItem;
 begin
   cnt := FItems.Count;
   if cnt = 0 then Exit;
-  startIdx := FHoverIndex;
-  idx := startIdx;
-  repeat
+  idx := FHoverIndex;
+  for step := 1 to cnt do
+  begin
     idx := (idx + 1) mod cnt;
     item := TFtMenuItem(FItems[idx]);
     if item.Enabled and not item.IsSeparator then
@@ -723,20 +726,20 @@ begin
         TFtCustomWindow(FPopupWindow).Repaint();
       Exit;
     end;
-  until idx = startIdx;
+  end;
 end;
 
 procedure TFtContextMenu.SelectPrev();
 var
-  startIdx, idx, cnt: Int32;
+  step, idx, cnt: Int32;
   item: TFtMenuItem;
 begin
   cnt := FItems.Count;
   if cnt = 0 then Exit;
-  startIdx := FHoverIndex;
-  if startIdx < 0 then startIdx := 0;
-  idx := startIdx;
-  repeat
+  idx := FHoverIndex;
+  if idx < 0 then idx := 0;
+  for step := 1 to cnt do
+  begin
     idx := (idx - 1 + cnt) mod cnt;
     item := TFtMenuItem(FItems[idx]);
     if item.Enabled and not item.IsSeparator then
@@ -746,7 +749,7 @@ begin
         TFtCustomWindow(FPopupWindow).Repaint();
       Exit;
     end;
-  until idx = startIdx;
+  end;
 end;
 
 procedure TFtContextMenu.ActivateSelected();
@@ -886,6 +889,80 @@ begin
   end;
 end;
 
+procedure TFtMainMenu.OpenMenuAt(AIndex: Int32; ASelectFirst: Boolean = False);
+var
+  item: TFtMenuItem;
+  rootWin: TFtWidget;
+  pt: TPoint;
+begin
+  if (AIndex < 0) or (AIndex >= FItems.Count) then Exit;
+
+  if FActiveIndex >= 0 then
+    CloseMenu();
+
+  FActiveIndex := AIndex;
+  FHoverIndex := AIndex;
+  item := TFtMenuItem(FItems[AIndex]);
+  if Assigned(item.SubMenu) then
+  begin
+    TFtContextMenu(item.SubMenu).ParentMainMenu := Self;
+    rootWin := GetRootWidget();
+    if Assigned(rootWin) and (rootWin is TFtCustomWindow) then
+      pt := TFtCustomWindow(rootWin).ClientToScreen(X + item.X, Y + Height)
+    else
+    begin
+      pt.X := X + item.X;
+      pt.Y := Y + Height;
+    end;
+    TFtContextMenu(item.SubMenu).Popup(pt.X, pt.Y);
+    if ASelectFirst then
+      TFtContextMenu(item.SubMenu).SelectNext();
+  end;
+  Invalidate();
+end;
+
+procedure TFtMainMenu.OpenNextMenu(ASelectFirst: Boolean = True);
+var
+  cnt, step, idx: Int32;
+  item: TFtMenuItem;
+begin
+  cnt := FItems.Count;
+  if cnt <= 1 then Exit;
+  idx := FActiveIndex;
+  if idx < 0 then idx := 0;
+  for step := 1 to cnt do
+  begin
+    idx := (idx + 1) mod cnt;
+    item := TFtMenuItem(FItems[idx]);
+    if Assigned(item) and item.Enabled and not item.IsSeparator and Assigned(item.SubMenu) then
+    begin
+      OpenMenuAt(idx, ASelectFirst);
+      Exit;
+    end;
+  end;
+end;
+
+procedure TFtMainMenu.OpenPrevMenu(ASelectFirst: Boolean = True);
+var
+  cnt, step, idx: Int32;
+  item: TFtMenuItem;
+begin
+  cnt := FItems.Count;
+  if cnt <= 1 then Exit;
+  idx := FActiveIndex;
+  if idx < 0 then idx := 0;
+  for step := 1 to cnt do
+  begin
+    idx := (idx - 1 + cnt) mod cnt;
+    item := TFtMenuItem(FItems[idx]);
+    if Assigned(item) and item.Enabled and not item.IsSeparator and Assigned(item.SubMenu) then
+    begin
+      OpenMenuAt(idx, ASelectFirst);
+      Exit;
+    end;
+  end;
+end;
+
 procedure TFtMainMenu.CloseMenu();
 var
   item: TFtMenuItem;
@@ -981,9 +1058,6 @@ end;
 procedure TFtMainMenu.MouseMove(AX, AY: Int32);
 var
   newIdx: Int32;
-  item: TFtMenuItem;
-  rootWin: TFtWidget;
-  pt: TPoint;
 begin
   newIdx := ItemAt(AX, AY);
 
@@ -991,31 +1065,7 @@ begin
   begin
     { Dropdown already open: hovering over another top-level switches immediately }
     if (newIdx >= 0) and (newIdx <> FActiveIndex) then
-    begin
-      item := TFtMenuItem(FItems[FActiveIndex]);
-      if Assigned(item.SubMenu) then
-        TFtContextMenu(item.SubMenu).Close();
-
-      FActiveIndex := newIdx;
-      FHoverIndex := newIdx;
-
-      item := TFtMenuItem(FItems[newIdx]);
-      if Assigned(item.SubMenu) then
-      begin
-        TFtContextMenu(item.SubMenu).ParentMainMenu := Self;
-        rootWin := GetRootWidget();
-        if Assigned(rootWin) and (rootWin is TFtCustomWindow) then
-          pt := TFtCustomWindow(rootWin).ClientToScreen(X + item.X, Y + Height)
-        else
-        begin
-          pt.X := X + item.X;
-          pt.Y := Y + Height;
-        end;
-        TFtContextMenu(item.SubMenu).Popup(pt.X, pt.Y);
-      end;
-
-      Invalidate();
-    end;
+      OpenMenuAt(newIdx, False);
   end
   else
   begin
@@ -1030,9 +1080,6 @@ end;
 procedure TFtMainMenu.MouseDown(AX, AY: Int32; AButton: Int32);
 var
   idx: Int32;
-  item: TFtMenuItem;
-  rootWin: TFtWidget;
-  pt: TPoint;
 begin
   if AButton = 1 then
   begin
@@ -1040,33 +1087,10 @@ begin
     if idx >= 0 then
     begin
       if idx = FActiveIndex then
-      begin
         { Clicking the already open dropdown closes it }
-        CloseMenu();
-      end
+        CloseMenu()
       else
-      begin
-        if FActiveIndex >= 0 then
-          CloseMenu();
-
-        FActiveIndex := idx;
-        FHoverIndex := idx;
-        item := TFtMenuItem(FItems[idx]);
-        if Assigned(item.SubMenu) then
-        begin
-          TFtContextMenu(item.SubMenu).ParentMainMenu := Self;
-          rootWin := GetRootWidget();
-          if Assigned(rootWin) and (rootWin is TFtCustomWindow) then
-            pt := TFtCustomWindow(rootWin).ClientToScreen(X + item.X, Y + Height)
-          else
-          begin
-            pt.X := X + item.X;
-            pt.Y := Y + Height;
-          end;
-          TFtContextMenu(item.SubMenu).Popup(pt.X, pt.Y);
-        end;
-        Invalidate();
-      end;
+        OpenMenuAt(idx, False);
     end;
   end;
 end;

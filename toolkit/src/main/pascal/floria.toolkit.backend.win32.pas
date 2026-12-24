@@ -836,10 +836,16 @@ end;
 
 procedure TFtWin32Window.BringToFront();
 begin
+  inherited BringToFront();
   if FHwnd <> nil then
   begin
-    BringWindowToTop(FHwnd);
-    SetForegroundWindow(FHwnd);
+    if FWindowType in [ftwtPopupMenu, ftwtDropdownMenu, ftwtTooltip] then
+      SetWindowPos(FHwnd, nil, 0, 0, 0, 0, SWP_NOMOVE or SWP_NOSIZE or SWP_NOACTIVATE)
+    else
+    begin
+      BringWindowToTop(FHwnd);
+      SetForegroundWindow(FHwnd);
+    end;
   end;
 end;
 
@@ -1296,8 +1302,41 @@ begin
 end;
 
 procedure TFtWin32Window.DispatchKeyDown(AKeySym, AMods: UInt32; const AChar: string);
+var
+  navPop: TFtContextMenu;
 begin
   FtHideHint();
+
+  if Assigned(GGrabbedPopup) and TFtContextMenu(GGrabbedPopup).IsOpen then
+  begin
+    navPop := TFtContextMenu(GGrabbedPopup);
+    while Assigned(navPop.ActiveSubMenu) and navPop.ActiveSubMenu.IsOpen do
+      navPop := navPop.ActiveSubMenu;
+
+    case AKeySym of
+      FLORIA_KS_ESCAPE: TFtContextMenu(GGrabbedPopup).DismissAll();
+      FLORIA_KS_DOWN:   navPop.SelectNext();
+      FLORIA_KS_UP:     navPop.SelectPrev();
+      FLORIA_KS_RIGHT:
+        if (navPop.HoverIndex >= 0) and (navPop.HoverIndex < navPop.Items.Count) and
+           TFtMenuItem(navPop.Items[navPop.HoverIndex]).HasSubMenu() then
+          navPop.ActivateSelected()
+        else if Assigned(TFtContextMenu(GGrabbedPopup).ParentMainMenu) then
+          TFtMainMenu(TFtContextMenu(GGrabbedPopup).ParentMainMenu).OpenNextMenu(True);
+      FLORIA_KS_LEFT:
+        if Assigned(navPop.ParentPopupMenu) then
+        begin
+          navPop.Close();
+          if Assigned(navPop.ParentPopupMenu) then
+            navPop.ParentPopupMenu.Invalidate();
+        end
+        else if Assigned(navPop.ParentMainMenu) then
+          TFtMainMenu(navPop.ParentMainMenu).OpenPrevMenu(True);
+      FLORIA_KS_RETURN:
+        navPop.ActivateSelected();
+    end;
+    Exit;
+  end;
 
   if FPopupGrabActive and (AKeySym = FLORIA_KS_ESCAPE) then
   begin
