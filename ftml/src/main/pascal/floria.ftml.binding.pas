@@ -182,11 +182,7 @@ end;
 procedure TFloriaFTMLBinding.BreakReferences();
 begin
   ClearDependencies();
-  if FBytecode <> nil then
-  begin
-    FBytecode.Release();
-    FBytecode := nil;
-  end;
+  FBytecode := nil;
   FExpression := nil;
   FEnv := nil;
   FManager := nil;

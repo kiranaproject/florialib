@@ -37,6 +37,32 @@ type
     procedure TestFTMLAliasDefaultSlotAndCustomSignal();
     procedure TestFTMLDynamicLoaderRepeaterAndCreateObject();
     procedure TestFTMLTimersAnimationsStatesAndTwoWaySync();
+    procedure TestFTMLPublishedEventBindingAndFormHooks();
+  end;
+
+  { Helper TFtFTMLForm subclass exercising BindFTMLWidgets + MethodAddress event binding }
+  TTestBoundForm = class(TFtFTMLForm)
+  public
+    FBindWidgetsCalls: Int32;
+    FSaveClicks: Int32;
+    FCheckChanges: Int32;
+    FLastChecked: Boolean;
+    FSelectIndex: Int32;
+    FSelectText: string;
+    FLastInputText: string;
+    FSubmitText: string;
+    BtnSave: TFtButton;
+    ChkOpt: TFtCheckBox;
+    SegMode: TFtSegmentedControl;
+    TxtQuery: TFtTextInput;
+  protected
+    procedure BindFTMLWidgets(); override;
+  published
+    procedure btnSaveClick(Sender: TObject);
+    procedure HandleSharedCheck(Sender: TObject; AChecked: Boolean);
+    procedure segModeSelect(Sender: TObject; ASelectedIndex: Int32; const AText: string);
+    procedure txtQueryChange(Sender: TObject; const AText: string);
+    procedure txtQuerySubmit(Sender: TObject; const AText: string);
   end;
 
 { TFTMLIntegrationTest }
@@ -1548,6 +1574,105 @@ begin
     AssertEquals('JS activeTab=0 synced back to TFtNotebook.ActiveIndex', 0, TFtNotebook(nbW).ActiveIndex);
   finally
     win := nil;
+  end;
+end;
+
+{ TTestBoundForm }
+
+procedure TTestBoundForm.BindFTMLWidgets();
+var
+  w: TFtWidget;
+begin
+  inherited BindFTMLWidgets();
+  Inc(FBindWidgetsCalls);
+  w := FindWidget('btnSave');
+  if w is TFtButton then BtnSave := TFtButton(w);
+  w := FindWidget('chkOpt');
+  if w is TFtCheckBox then ChkOpt := TFtCheckBox(w);
+  w := FindWidget('segMode');
+  if w is TFtSegmentedControl then SegMode := TFtSegmentedControl(w);
+  w := FindWidget('txtQuery');
+  if w is TFtTextInput then TxtQuery := TFtTextInput(w);
+end;
+
+procedure TTestBoundForm.btnSaveClick(Sender: TObject);
+begin
+  Inc(FSaveClicks);
+end;
+
+procedure TTestBoundForm.HandleSharedCheck(Sender: TObject; AChecked: Boolean);
+begin
+  Inc(FCheckChanges);
+  FLastChecked := AChecked;
+end;
+
+procedure TTestBoundForm.segModeSelect(Sender: TObject; ASelectedIndex: Int32; const AText: string);
+begin
+  FSelectIndex := ASelectedIndex;
+  FSelectText := AText;
+end;
+
+procedure TTestBoundForm.txtQueryChange(Sender: TObject; const AText: string);
+begin
+  FLastInputText := AText;
+end;
+
+procedure TTestBoundForm.txtQuerySubmit(Sender: TObject; const AText: string);
+begin
+  FSubmitText := AText;
+end;
+
+procedure TFTMLIntegrationTest.TestFTMLPublishedEventBindingAndFormHooks();
+var
+  src: string;
+  frm: TTestBoundForm;
+begin
+  src :=
+    'Window {' + LineEnding +
+    '  id: root;' + LineEnding +
+    '  width: 400; height: 260;' + LineEnding +
+    '  Button { id: btnSave; text: "Save"; x: 10; y: 10; width: 100; height: 32; }' + LineEnding +
+    '  CheckBox { id: chkOpt; text: "Option"; onChangeHandler: "HandleSharedCheck"; x: 10; y: 50; width: 120; height: 24; }' + LineEnding +
+    '  SegmentedControl { id: segMode; items: ["Alpha", "Beta"]; x: 10; y: 90; width: 200; height: 32; }' + LineEnding +
+    '  TextInput { id: txtQuery; text: ""; x: 10; y: 140; width: 200; height: 32; }' + LineEnding +
+    '}';
+  RegisterFTMLResource('TestBoundFormDesign', 'test_bound_form.ftml', @src[0], Length(src));
+
+  frm := TTestBoundForm.Create(400, 260, 'Bound Form Test', 'TestBoundFormDesign');
+  try
+    AssertEquals('BindFTMLWidgets invoked once on form load', 1, frm.FBindWidgetsCalls);
+    AssertNotNull('BtnSave resolved', frm.BtnSave);
+    AssertNotNull('ChkOpt resolved', frm.ChkOpt);
+    AssertNotNull('SegMode resolved', frm.SegMode);
+    AssertNotNull('TxtQuery resolved', frm.TxtQuery);
+
+    AssertTrue('btnSave.OnClick auto-wired', Assigned(frm.BtnSave.OnClick));
+    frm.BtnSave.OnClick(frm.BtnSave);
+    AssertEquals('btnSaveClick published handler ran', 1, frm.FSaveClicks);
+
+    AssertTrue('chkOpt.OnChange auto-wired via explicit onChangeHandler', Assigned(frm.ChkOpt.OnChange));
+    frm.ChkOpt.OnChange(frm.ChkOpt, True);
+    AssertEquals('HandleSharedCheck called once', 1, frm.FCheckChanges);
+    AssertTrue('HandleSharedCheck received True', frm.FLastChecked);
+
+    AssertTrue('segMode.OnSelect auto-wired', Assigned(frm.SegMode.OnSelect));
+    frm.SegMode.OnSelect(frm.SegMode, 1, 'Beta');
+    AssertEquals('segModeSelect received index 1', 1, frm.FSelectIndex);
+    AssertEquals('segModeSelect received text Beta', 'Beta', frm.FSelectText);
+
+    AssertTrue('txtQuery.OnChange auto-wired', Assigned(frm.TxtQuery.OnChange));
+    frm.TxtQuery.OnChange(frm.TxtQuery, 'hello');
+    AssertEquals('txtQueryChange received hello', 'hello', frm.FLastInputText);
+
+    AssertTrue('txtQuery.OnSubmit auto-wired', Assigned(frm.TxtQuery.OnSubmit));
+    frm.TxtQuery.OnSubmit(frm.TxtQuery, 'submitted');
+    AssertEquals('txtQuerySubmit received submitted', 'submitted', frm.FSubmitText);
+  finally
+    frm.BtnSave := nil;
+    frm.ChkOpt := nil;
+    frm.SegMode := nil;
+    frm.TxtQuery := nil;
+    frm := nil;
   end;
 end;
 

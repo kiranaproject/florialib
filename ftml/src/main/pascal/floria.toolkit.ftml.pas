@@ -186,6 +186,7 @@ type
     function  FindWidget(const AId: string): TFtWidget;
     function  FindMenuItem(const AId: string): TFtMenuItem;
     procedure RegisterFunction(const AName: string; AProc: TFloriaJSNativeProc);
+    procedure BindPublishedEvents(ATarget: TObject);
 
     procedure SyncProperties();
     procedure Tick(ADeltaMs: Float64);
@@ -224,6 +225,7 @@ type
     function  FindWidget(const AId: string): TFtWidget;
     function  FindMenuItem(const AId: string): TFtMenuItem;
     procedure RegisterFunction(const AName: string; AProc: TFloriaJSNativeProc);
+    procedure BindPublishedEvents(ATarget: TObject);
     procedure SyncProperties();
 
     property Host: TFtFTMLHost read FHost;
@@ -247,6 +249,8 @@ type
     function  GetDefaultDesignName(): string; virtual;
     function  FindDesignFile(const AName: string): string;
     function  ResolveDesign(out ASource, AFileName: string): Boolean; virtual;
+    procedure BindFTMLWidgets(); virtual;
+    procedure BindPublishedEvents(); virtual;
   public
     constructor Create(AWidth, AHeight: Int32; const ATitle: string = '';
       const ADesignName: string = ''); reintroduce;
@@ -1644,6 +1648,10 @@ begin
     W := TFtNotebook.CreateBounds(AParentWidget, ix, iy, iw, ih);
     if AItem.HasProperty('tabHeight') then
       TFtNotebook(W).TabHeight := AItem.GetPropertyAsNumber('tabHeight', 32.0);
+    if AItem.HasProperty('showTabBar') then
+      TFtNotebook(W).ShowTabBar := AItem.GetPropertyAsBoolean('showTabBar', True);
+    if AItem.HasProperty('autoHideSingleTab') then
+      TFtNotebook(W).AutoHideSingleTab := AItem.GetPropertyAsBoolean('autoHideSingleTab', False);
     if AItem.HasProperty('maxTabWidth') then
       TFtNotebook(W).MaxTabWidth := AItem.GetPropertyAsNumber('maxTabWidth', 200.0);
     if AItem.HasProperty('minTabWidth') then
@@ -2846,6 +2854,282 @@ begin
     FEngine.JSContext.RegisterFunction(AName, AProc);
 end;
 
+function ReadExplicitHandlerName(AItem: TFloriaFTMLItem; const AShortProp, AHandlerProp, AAltProp: string): string;
+begin
+  Result := '';
+  if AItem = nil then Exit;
+  if AShortProp <> '' then
+    Result := AItem.GetPropertyAsString(AShortProp, '');
+  if (Result = '') and (AHandlerProp <> '') then
+    Result := AItem.GetPropertyAsString(AHandlerProp, '');
+  if (Result = '') and (AAltProp <> '') then
+    Result := AItem.GetPropertyAsString(AAltProp, '');
+end;
+
+function ResolvePublishedHandler(ATarget: TObject; const AExplicitName, AId, ASuffix: string): Pointer;
+var
+  capId: string;
+begin
+  Result := nil;
+  if ATarget = nil then Exit;
+
+  if AExplicitName <> '' then
+  begin
+    Result := MethodAddress(ATarget, AExplicitName);
+    if Result <> nil then Exit;
+  end;
+
+  if AId = '' then Exit;
+
+  Result := MethodAddress(ATarget, AId + ASuffix);
+  if Result <> nil then Exit;
+
+  capId := UpperCase(Copy(AId, 0, 1)) + Copy(AId, 1, Length(AId) - 1);
+  if capId <> AId then
+  begin
+    Result := MethodAddress(ATarget, capId + ASuffix);
+    if Result <> nil then Exit;
+  end;
+
+  Result := MethodAddress(ATarget, 'On' + capId + ASuffix);
+  if Result <> nil then Exit;
+
+  Result := MethodAddress(ATarget, 'Handle' + capId + ASuffix);
+end;
+
+procedure TFtFTMLHost.BindPublishedEvents(ATarget: TObject);
+var
+  i: Int32;
+  item: TFloriaFTMLItem;
+  W: TFtWidget;
+  mi: TFtMenuItem;
+  idStr, expName: string;
+  code: Pointer;
+  m: TMethod;
+begin
+  if ATarget = nil then Exit;
+
+  for i := 0 to FBindingCount - 1 do
+  begin
+    item := FBindings[i].Item;
+    W := FBindings[i].Widget;
+    if (item = nil) or (W = nil) then Continue;
+    idStr := item.Id;
+
+    if W is TFtButton then
+    begin
+      expName := ReadExplicitHandlerName(item, 'onClick', 'onClickHandler', 'clickHandler');
+      code := ResolvePublishedHandler(ATarget, expName, idStr, 'Click');
+      if code <> nil then
+      begin
+        m.Code := code;
+        m.Data := ATarget;
+        TFtButton(W).OnClick := TFtButtonClickEvent(m);
+      end;
+      if (W is TFtToggleButton) or TFtButton(W).IsToggle then
+      begin
+        expName := ReadExplicitHandlerName(item, 'onToggle', 'onToggleHandler', 'toggleHandler');
+        code := ResolvePublishedHandler(ATarget, expName, idStr, 'Toggle');
+        if code <> nil then
+        begin
+          m.Code := code;
+          m.Data := ATarget;
+          TFtButton(W).OnToggle := TFtButtonToggleEvent(m);
+        end;
+      end;
+    end
+    else if W is TFtWindowButton then
+    begin
+      expName := ReadExplicitHandlerName(item, 'onClick', 'onClickHandler', 'clickHandler');
+      code := ResolvePublishedHandler(ATarget, expName, idStr, 'Click');
+      if code <> nil then
+      begin
+        m.Code := code;
+        m.Data := ATarget;
+        TFtWindowButton(W).OnClick := TFtButtonClickEvent(m);
+      end;
+    end
+    else if W is TFtCheckBox then
+    begin
+      expName := ReadExplicitHandlerName(item, 'onChange', 'onChangeHandler', 'changeHandler');
+      code := ResolvePublishedHandler(ATarget, expName, idStr, 'Change');
+      if code <> nil then
+      begin
+        m.Code := code;
+        m.Data := ATarget;
+        TFtCheckBox(W).OnChange := TFtCheckChangeEvent(m);
+      end;
+    end
+    else if W is TFtSwitch then
+    begin
+      expName := ReadExplicitHandlerName(item, 'onChange', 'onChangeHandler', 'changeHandler');
+      code := ResolvePublishedHandler(ATarget, expName, idStr, 'Change');
+      if code <> nil then
+      begin
+        m.Code := code;
+        m.Data := ATarget;
+        TFtSwitch(W).OnChange := TFtSwitchChangeEvent(m);
+      end;
+    end
+    else if W is TFtRadioButton then
+    begin
+      expName := ReadExplicitHandlerName(item, 'onChange', 'onChangeHandler', 'changeHandler');
+      code := ResolvePublishedHandler(ATarget, expName, idStr, 'Change');
+      if code <> nil then
+      begin
+        m.Code := code;
+        m.Data := ATarget;
+        TFtRadioButton(W).OnChange := TFtRadioChangeEvent(m);
+      end;
+    end
+    else if W is TFtTextInput then
+    begin
+      expName := ReadExplicitHandlerName(item, 'onChange', 'onChangeHandler', 'changeHandler');
+      code := ResolvePublishedHandler(ATarget, expName, idStr, 'Change');
+      if code <> nil then
+      begin
+        m.Code := code;
+        m.Data := ATarget;
+        TFtTextInput(W).OnChange := TFtTextChangeEvent(m);
+      end;
+      expName := ReadExplicitHandlerName(item, 'onSubmit', 'onSubmitHandler', 'submitHandler');
+      code := ResolvePublishedHandler(ATarget, expName, idStr, 'Submit');
+      if code <> nil then
+      begin
+        m.Code := code;
+        m.Data := ATarget;
+        TFtTextInput(W).OnSubmit := TFtTextSubmitEvent(m);
+      end;
+    end
+    else if W is TFtTextArea then
+    begin
+      expName := ReadExplicitHandlerName(item, 'onChange', 'onChangeHandler', 'changeHandler');
+      code := ResolvePublishedHandler(ATarget, expName, idStr, 'Change');
+      if code <> nil then
+      begin
+        m.Code := code;
+        m.Data := ATarget;
+        TFtTextArea(W).OnChange := TFtTextAreaChangeEvent(m);
+      end;
+    end
+    else if W is TFtUrlBar then
+    begin
+      expName := ReadExplicitHandlerName(item, 'onSubmit', 'onSubmitHandler', 'submitHandler');
+      code := ResolvePublishedHandler(ATarget, expName, idStr, 'Submit');
+      if code <> nil then
+      begin
+        m.Code := code;
+        m.Data := ATarget;
+        TFtUrlBar(W).OnSubmit := TFtUrlSubmitEvent(m);
+      end;
+    end
+    else if W is TFtSlider then
+    begin
+      expName := ReadExplicitHandlerName(item, 'onChange', 'onChangeHandler', 'changeHandler');
+      code := ResolvePublishedHandler(ATarget, expName, idStr, 'Change');
+      if code <> nil then
+      begin
+        m.Code := code;
+        m.Data := ATarget;
+        TFtSlider(W).OnChange := TFtSliderChangeEvent(m);
+      end;
+    end
+    else if W is TFtScrubber then
+    begin
+      expName := ReadExplicitHandlerName(item, 'onChange', 'onChangeHandler', 'changeHandler');
+      code := ResolvePublishedHandler(ATarget, expName, idStr, 'Change');
+      if code <> nil then
+      begin
+        m.Code := code;
+        m.Data := ATarget;
+        TFtScrubber(W).OnChange := TFtScrubberChangeEvent(m);
+      end;
+    end
+    else if W is TFtComboBox then
+    begin
+      expName := ReadExplicitHandlerName(item, 'onChange', 'onChangeHandler', 'changeHandler');
+      code := ResolvePublishedHandler(ATarget, expName, idStr, 'Change');
+      if code <> nil then
+      begin
+        m.Code := code;
+        m.Data := ATarget;
+        TFtComboBox(W).OnChange := TFtComboChangeEvent(m);
+      end;
+    end
+    else if W is TFtSegmentedControl then
+    begin
+      expName := ReadExplicitHandlerName(item, 'onSelect', 'onSelectHandler', 'selectHandler');
+      code := ResolvePublishedHandler(ATarget, expName, idStr, 'Select');
+      if code <> nil then
+      begin
+        m.Code := code;
+        m.Data := ATarget;
+        TFtSegmentedControl(W).OnSelect := TFtSegmentSelectEvent(m);
+      end;
+    end
+    else if W is TFtNotebook then
+    begin
+      expName := ReadExplicitHandlerName(item, 'onTabChange', 'onTabChangeHandler', 'tabChangeHandler');
+      code := ResolvePublishedHandler(ATarget, expName, idStr, 'TabChange');
+      if code <> nil then
+      begin
+        m.Code := code;
+        m.Data := ATarget;
+        TFtNotebook(W).OnTabChange := TFtTabChangeEvent(m);
+      end;
+    end
+    else if W is TFtTreeView then
+    begin
+      expName := ReadExplicitHandlerName(item, 'onSelect', 'onSelectHandler', 'selectHandler');
+      code := ResolvePublishedHandler(ATarget, expName, idStr, 'Select');
+      if code <> nil then
+      begin
+        m.Code := code;
+        m.Data := ATarget;
+        TFtTreeView(W).OnSelect := TFtNodeSelectEvent(m);
+      end;
+    end
+    else if W is TFtTable then
+    begin
+      expName := ReadExplicitHandlerName(item, 'onSelect', 'onSelectHandler', 'selectHandler');
+      code := ResolvePublishedHandler(ATarget, expName, idStr, 'Select');
+      if code <> nil then
+      begin
+        m.Code := code;
+        m.Data := ATarget;
+        TFtTable(W).OnSelect := TFtTableSelectEvent(m);
+      end;
+    end
+    else if W is TFtIconView then
+    begin
+      expName := ReadExplicitHandlerName(item, 'onSelect', 'onSelectHandler', 'selectHandler');
+      code := ResolvePublishedHandler(ATarget, expName, idStr, 'Select');
+      if code <> nil then
+      begin
+        m.Code := code;
+        m.Data := ATarget;
+        TFtIconView(W).OnSelect := TFtIconSelectEvent(m);
+      end;
+    end;
+  end;
+
+  for i := 0 to FMenuItemCount - 1 do
+  begin
+    item := FMenuItems[i].Item;
+    mi := FMenuItems[i].MenuItem;
+    if (item = nil) or (mi = nil) then Continue;
+    idStr := item.Id;
+    expName := ReadExplicitHandlerName(item, 'onClick', 'onClickHandler', 'clickHandler');
+    code := ResolvePublishedHandler(ATarget, expName, idStr, 'Click');
+    if code <> nil then
+    begin
+      m.Code := code;
+      m.Data := ATarget;
+      mi.OnClick := TFtMenuClickEvent(m);
+    end;
+  end;
+end;
+
 procedure TFtFTMLHost.EmitItemSignal(AItem: TFloriaFTMLItem; const ASignalName: string);
 begin
   if AItem <> nil then
@@ -3534,6 +3818,12 @@ begin
   FHost.RegisterFunction(AName, AProc);
 end;
 
+procedure TFtFTMLWindow.BindPublishedEvents(ATarget: TObject);
+begin
+  if FHost <> nil then
+    FHost.BindPublishedEvents(ATarget);
+end;
+
 procedure TFtFTMLWindow.SyncProperties();
 begin
   FHost.SyncProperties();
@@ -3650,8 +3940,13 @@ begin
   if (AForm = nil) or (AResName = '') then Exit;
   if not ReadComponentRes(AResName, src) then Exit;
   Result := AForm.LoadString(src) <> nil;
-  if Result and (AForm.Width > 0) and (AForm.Height > 0) then
-    AForm.SyncHostBounds(AForm.Width, AForm.Height);
+  if Result then
+  begin
+    if (AForm.Width > 0) and (AForm.Height > 0) then
+      AForm.SyncHostBounds(AForm.Width, AForm.Height);
+    AForm.BindFTMLWidgets();
+    AForm.BindPublishedEvents();
+  end;
 end;
 
 function InitComponentRes(const AResName: string; AForm: TFtFTMLForm): Boolean;
@@ -3664,9 +3959,22 @@ begin
   Result := ReadComponentRes(AResName, Self);
 end;
 
+procedure TFtFTMLForm.BindFTMLWidgets();
+begin
+  { Subclasses (or generated form base units from ftml_embed --bindings)
+    override this hook to resolve typed widget fields after LoadDesign. }
+end;
+
+procedure TFtFTMLForm.BindPublishedEvents();
+begin
+  if Host <> nil then
+    Host.BindPublishedEvents(Self);
+end;
+
 procedure TFtFTMLForm.LoadDesign();
 var
   src, fn: string;
+  loaded: Boolean;
 begin
   if not ResolveDesign(src, fn) then
   begin
@@ -3679,14 +3987,25 @@ begin
   FDesignFileName := fn;
   if FExternalDesign then
   begin
-    if LoadFile(fn) = nil then
+    loaded := LoadFile(fn) <> nil;
+    if not loaded then
       WriteLn(StdErr, '[FTML] ', Host.LastError);
   end
-  else if LoadString(src, fn) = nil then
-    WriteLn(StdErr, '[FTML] ', Host.LastError);
+  else
+  begin
+    loaded := LoadString(src, fn) <> nil;
+    if not loaded then
+      WriteLn(StdErr, '[FTML] ', Host.LastError);
+  end;
 
   if (Width > 0) and (Height > 0) then
     SyncHostBounds(Width, Height);
+
+  if loaded then
+  begin
+    BindFTMLWidgets();
+    BindPublishedEvents();
+  end;
 end;
 
 end.

@@ -754,7 +754,7 @@ begin
       begin
         fnCode := FContext.Compiler.CompileFunctionBody(fnDecl.Name, fnDecl.Parameters, fnDecl.Body);
         fnObj := FContext.Heap.NewBytecodeFunction(fnDecl.Name, fnCode, AScopeEnv);
-        fnCode.Release();
+        fnCode := nil;
         if FDocumentObjects <> nil then
           FDocumentObjects.Add(fnObj);
         if AScopeEnv <> nil then
@@ -1018,7 +1018,7 @@ begin
         litVal := FContext.VM.Execute(code, AScopeEnv);
         AItem.SetProperty(propName, litVal);
       finally
-        code.Release();
+        code := nil;
       end;
     end
     else
@@ -1138,7 +1138,7 @@ begin
           litVal := FContext.VM.Execute(code, scopeEnv);
           APairs[i].Item.SetProperty(propName, litVal);
         finally
-          code.Release();
+          code := nil;
         end;
       end
       else
@@ -1939,7 +1939,7 @@ begin
       try
         Result := FContext.VM.Execute(code, targetEnv);
       finally
-        code.Release();
+        code := nil;
       end;
       { The caller holds on to the returned value, so the object it points at
         must stay alive for as long as the caller keeps it. }

@@ -49,11 +49,26 @@ Under Blaise, `.ftml` and script files are embedded as Pascal units rather than 
 ```bash
 ftml_embed --out src/main/pascal/myapp.res.pas \
   --unit MyApp.Res \
+  --bindings src/main/pascal/myapp.ui.pas \
+  --bindings-unit MyApp.UI \
   --base-dir src/main/ftml \
   src/main/ftml/main.ftml src/main/ftml/logic.mjs
 ```
 
-Generated units invoke `RegisterFTMLResource()` during `initialization` so `TFtFTMLForm` resolves the embedded bytes via `ReadComponentRes()` / `EmbeddedFTMLSource()`.
+Generated resource units invoke `RegisterFTMLResource()` during `initialization` so `TFtFTMLForm` resolves the embedded bytes via `ReadComponentRes()` / `EmbeddedFTMLSource()`.
+
+### Typed Widget Bindings (`--bindings`) and Published Event Auto-Wiring
+
+Passing `--bindings <file.pas>` (`--bindings-unit <UnitName>`) makes `ftml_embed` parse each `@form` `.ftml` document (including imported `.ftml` component templates) and emit a `TFtFTMLForm` subclass named `<FormName>Base`:
+
+- Overrides `GetDefaultDesignName()` to return the form's `@form` name.
+- Declares typed `protected` fields and `public` read-only properties for every uniquely identified widget and `MenuItem` (for example `chkIncludeBlaiseUI: TFtCheckBox`, `pbProgress: TFtProgressBar`).
+- Overrides `BindFTMLWidgets()` to populate all fields automatically after `LoadDesign()` / `ReadComponentRes()`, and clears them in `Destroy()`.
+
+After `BindFTMLWidgets()`, `TFtFTMLForm` runs `BindPublishedEvents()` (`Host.BindPublishedEvents(Self)`), which uses Blaise's `MethodAddress` RTTI to connect widget events to `published` methods on the form:
+
+- **Naming convention**: matches `<id><Suffix>`, `<CapitalizedId><Suffix>`, `On<CapitalizedId><Suffix>`, or `Handle<CapitalizedId><Suffix>`, where `<Suffix>` is `Click` (`TFtButton`, `TFtWindowButton`, `TFtMenuItem`), `Toggle` (`TFtToggleButton`), `Change` (`TFtCheckBox`, `TFtSwitch`, `TFtRadioButton`, `TFtTextInput`, `TFtTextArea`, `TFtSlider`, `TFtScrubber`, `TFtComboBox`), `Select` (`TFtSegmentedControl`, `TFtTreeView`, `TFtTable`, `TFtIconView`), `Submit` (`TFtTextInput`, `TFtUrlBar`), or `TabChange` (`TFtNotebook`).
+- **Explicit handler property**: setting a string literal such as `onClick: "HandleAction"` or `onChange: "HandleSharedCheck"` in `.ftml` resolves that exact `published` method name (allowing multiple widgets to share one handler while leaving block handlers like `onClicked: { ... }` on the JavaScript runtime).
 
 ---
 

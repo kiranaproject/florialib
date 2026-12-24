@@ -246,7 +246,10 @@ begin
       end;
 
       // Signal handler: onClicked: { count += 1; } or Component.onCompleted: { ... }
-      if (Length(propName) > 2) and ((Copy(propName, 0, 2) = 'on') or (Pos('.on', propName) >= 0)) and Check(tkColon) then
+      // If the value after ':' is a string literal (e.g. onChange: "HandleCheck" or
+      // onChangeHandler: "HandleCheck"), fall through so it parses as a string property.
+      if (Length(propName) > 2) and ((Copy(propName, 0, 2) = 'on') or (Pos('.on', propName) >= 0)) and
+         Check(tkColon) and (FLexer.PeekToken().Kind <> tkString) then
       begin
         Advance(); { Consume ':' }
         sigName := propName;

@@ -997,8 +997,7 @@ begin
 
   for i := 0 to FFTMLSignalCount - 1 do
   begin
-    if FFTMLSignals[i].Bytecode <> nil then
-      FFTMLSignals[i].Bytecode.Release();
+    FFTMLSignals[i].Bytecode := nil;
     SetLength(FFTMLSignals[i].ParamNames, 0);
   end;
   FFTMLSignalCount := 0;
@@ -2573,8 +2572,6 @@ begin
   end;
   if idx >= 0 then
   begin
-    if FFTMLSignals[idx].Bytecode <> nil then
-      FFTMLSignals[idx].Bytecode.Release();
     FFTMLSignals[idx].Bytecode := nil;
     FFTMLSignals[idx].SignalName := ASignalName;
     FFTMLSignals[idx].HandlerStmt := AHandler;
@@ -5352,7 +5349,7 @@ begin
           try
             AValue := vm.Execute(code, evalEnv);
           finally
-            code.Release();
+            code := nil;
           end;
           Exit(True);
         end;

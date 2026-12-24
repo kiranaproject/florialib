@@ -25,22 +25,24 @@ begin
   WriteLn('ftml_embed — Floria Toolkit FTML resource compiler');
   WriteLn('Usage:');
   WriteLn('  ftml_embed --res <output.res> [--form Name=file.ftml] file.ftml [...]');
-  WriteLn('  ftml_embed --out <output.pas> [--unit <UnitName>] file.ftml [...]');
+  WriteLn('  ftml_embed --out <output.pas> [--unit <UnitName>] [--bindings <ui.pas> [--bindings-unit <UIUnit>]] file.ftml [...]');
   WriteLn();
   WriteLn('Options:');
-  WriteLn('  -r, --res <file.res>   Emit Free Pascal binary resource file (.res)');
-  WriteLn('  -o, --out <file>       Output file (.res or .pas)');
-  WriteLn('  -u, --unit <name>      Pascal unit name (when outputting .pas)');
-  WriteLn('  -b, --base-dir <dir>   Root directory for preserving relative import paths');
-  WriteLn('  --form Name=path       Explicitly name the form class for the document');
-  WriteLn('  -h, --help             Show this help screen');
+  WriteLn('  -r, --res <file.res>         Emit Free Pascal binary resource file (.res)');
+  WriteLn('  -o, --out <file>             Output resource unit (.pas)');
+  WriteLn('  -u, --unit <name>            Pascal resource unit name (when outputting .pas)');
+  WriteLn('  --bindings <file.pas>        Emit typed TFtFTMLForm base class bindings unit (.pas)');
+  WriteLn('  --bindings-unit <name>       Pascal unit name for --bindings output');
+  WriteLn('  -b, --base-dir <dir>         Root directory for preserving relative import paths');
+  WriteLn('  --form Name=path             Explicitly name the form class for the document');
+  WriteLn('  -h, --help                   Show this help screen');
   Halt(AExitCode);
 end;
 
 var
   embedder: TFtFTMLEmbedder;
   i, eqAt: Int32;
-  arg, outArg, unitArg, formArg, fileArg: string;
+  arg, outArg, unitArg, bindingsArg, bindingsUnitArg, formArg, fileArg: string;
   isRes: Boolean;
 begin
   if ParamCount() = 0 then
@@ -50,6 +52,8 @@ begin
   try
     outArg := '';
     unitArg := '';
+    bindingsArg := '';
+    bindingsUnitArg := '';
     isRes := False;
 
     i := 1;
@@ -74,6 +78,18 @@ begin
         Inc(i);
         if i > ParamCount() then ShowUsage();
         unitArg := ParamStr(i);
+      end
+      else if (arg = '--bindings') or (arg = '--ui') then
+      begin
+        Inc(i);
+        if i > ParamCount() then ShowUsage();
+        bindingsArg := ParamStr(i);
+      end
+      else if (arg = '--bindings-unit') or (arg = '--ui-unit') then
+      begin
+        Inc(i);
+        if i > ParamCount() then ShowUsage();
+        bindingsUnitArg := ParamStr(i);
       end
       else if (arg = '--base-dir') or (arg = '-b') then
       begin
@@ -130,14 +146,24 @@ begin
     end
     else
     begin
-      if outArg = '' then
-        outArg := 'ftml_resources.pas';
-      if unitArg = '' then
-        unitArg := ChangeFileExt(ExtractFileName(outArg), '');
-      embedder.EmitUnit(outArg, unitArg);
-      WriteLn('ftml_embed: wrote Pascal unit ', outArg, ' (', embedder.ItemCount, ' document(s))');
+      if (outArg <> '') or (bindingsArg = '') then
+      begin
+        if outArg = '' then
+          outArg := 'ftml_resources.pas';
+        if unitArg = '' then
+          unitArg := ChangeFileExt(ExtractFileName(outArg), '');
+        embedder.EmitUnit(outArg, unitArg);
+        WriteLn('ftml_embed: wrote Pascal unit ', outArg, ' (', embedder.ItemCount, ' document(s))');
+      end;
+      if bindingsArg <> '' then
+      begin
+        if bindingsUnitArg = '' then
+          bindingsUnitArg := ChangeFileExt(ExtractFileName(bindingsArg), '');
+        embedder.EmitBindingsUnit(bindingsArg, bindingsUnitArg);
+        WriteLn('ftml_embed: wrote typed bindings unit ', bindingsArg);
+      end;
     end;
   finally
-    embedder.Free();
+    embedder := nil;
   end;
 end.
